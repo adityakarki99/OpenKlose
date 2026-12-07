@@ -78,9 +78,9 @@ const select = (page, id) => page.locator(`[data-node-id="${id}"]`).click({ posi
 
 test('component reuse distinguishes an indexed import from an inline control', { skip }, async () => {
   await mkdir(path.join(cwd, 'reuse-test'), { recursive: true });
-  await writeFile(path.join(cwd, 'reuse-test', 'button.tsx'), 'export function Button() { return <button>Real</button>; }');
+  await writeFile(path.join(cwd, 'reuse-test', 'button.client.tsx'), 'export default function Button() { return <button>Real</button>; }');
   const { page, a, errors } = await openCanvas({
-    code: "import { Button } from './reuse-test/button'; export default () => <><Button/><button>Inline</button></>;",
+    code: "import Button, { Button as WrongNamed } from './reuse-test/button.client'; export default () => <><Button/><WrongNamed/><button>Inline</button></>;",
   });
   try {
     await select(page, a.id);
@@ -89,7 +89,8 @@ test('component reuse distinguishes an indexed import from an inline control', {
     const panel = page.getByRole('dialog', { name: 'Component reuse' });
     await panel.getByRole('heading', { name: 'Reused from this repo' }).waitFor();
     await panel.getByRole('heading', { name: 'Possible alternatives in this repo' }).waitFor();
-    assert.match(await panel.innerText(), /reuse-test\/button\.tsx:1/);
+    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Reused from this repo' }) }).innerText(), /reuse-test\/button\.client\.tsx:1/);
+    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Not verified against the repo' }) }).innerText(), /<WrongNamed>/);
     await panel.getByRole('button', { name: 'Close component reuse' }).click();
     assert.equal(await panel.count(), 0);
     assert.deepEqual(errors, []);

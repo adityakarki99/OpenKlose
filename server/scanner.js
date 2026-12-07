@@ -178,6 +178,7 @@ function parseFile(relPath, source) {
     const description = commentAbove(lines, i);
     if (existing) {
       existing.isDefaultExport = existing.isDefaultExport || isDefault;
+      existing.isNamedExport = existing.isNamedExport || !isDefault;
       if (!existing.description && description) existing.description = description;
       return;
     }
@@ -188,6 +189,7 @@ function parseFile(relPath, source) {
       importPath,
       line: i + 1,
       isDefaultExport: isDefault,
+      isNamedExport: !isDefault,
       description,
       props: extractProps(source, name),
       category: categoryFor(relPath),

@@ -145,6 +145,8 @@ export interface RepoComponent {
   importPath: string;
   line: number;
   isDefaultExport: boolean;
+  /** Whether the index found this name exported independently of any default export. */
+  isNamedExport?: boolean;
   description: string;
   props: ComponentProp[];
   /** Grouping label derived from the file's folder (e.g. "ui", "Layout"). */

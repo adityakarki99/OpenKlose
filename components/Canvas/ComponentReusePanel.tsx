@@ -1,0 +1,73 @@
+import React, { useEffect, useState } from 'react';
+import { Loader2, X } from 'lucide-react';
+import { inspectComponentReuse } from '../../lib/componentReuse.js';
+import { listComponents } from '../../services/componentService';
+
+type Result = {
+  rows: ReturnType<typeof inspectComponentReuse>;
+  truncated: boolean;
+};
+
+const groups = [
+  ['reused', 'Reused from this repo'],
+  ['review', 'Possible alternatives in this repo'],
+  ['local', 'Defined in the sketch'],
+  ['unverified', 'Not verified against the repo'],
+] as const;
+
+export default function ComponentReusePanel({ code, onClose }: { code: string; onClose: () => void }) {
+  const [state, setState] = useState<{ code: string; result?: Result; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    listComponents().then(({ components, truncated }) => {
+      if (!current) return;
+      setState({ code, result: { rows: inspectComponentReuse(code, components), truncated } });
+    }).catch(() => {
+      if (current) setState({ code, error: 'Could not check this sketch. Make sure the repo index is available and the sketch contains valid React source.' });
+    });
+    return () => { current = false; };
+  }, [code]);
+  const result = state?.code === code ? state.result : undefined;
+  const error = state?.code === code ? state.error : undefined;
+  return (
+    <div role="dialog" aria-label="Component reuse" className="flex max-h-[55vh] w-[min(23rem,80vw)] flex-col gap-2 overflow-auto p-3 text-xs leading-relaxed text-app-muted">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold text-app-primary">Component reuse</h3>
+        <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary" aria-label="Close component reuse">
+          <X size={14} />
+        </button>
+      </div>
+      <p>Checks JSX in the saved sketch. Suggestions are based on names, not appearance.</p>
+      {!result && !error && <p role="status" className="flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Checking…</p>}
+      {error && <p role="alert" className="text-red-400">{error}</p>}
+      {result?.truncated && <p>The repo index is incomplete, so some components may be missing.</p>}
+      {result?.rows.length === 0 && <p>No component uses or reuse suggestions found.</p>}
+      {result && groups.map(([kind, label]) => {
+        const rows = result.rows.filter((row) => row.kind === kind);
+        if (!rows.length) return null;
+        return (
+          <section key={kind} className="border-t border-app-border pt-2">
+            <h4 className="font-semibold text-app-secondary">{label}</h4>
+            <ul className="mt-1 space-y-1.5">
+              {rows.map((row, index) => (
+                <li key={index}>
+                  <span className="break-all font-mono text-app-primary">{'<'}{row.tag}{'>'}</span>
+                  {row.count > 1 && <span> ×{row.count}</span>}
+                  {row.line && <span> · line {row.line}</span>}
+                  <span className="block break-all">{row.file ? `${row.file}:${row.sourceLine}` : row.source}</span>
+                  {row.candidates?.slice(0, 5).map((candidate) => (
+                    <span key={`${candidate.file}#${candidate.name}`} className="block break-all">
+                      <span className="font-medium text-app-secondary">{candidate.name}</span> · {candidate.file}:{candidate.line}
+                    </span>
+                  ))}
+                  {row.candidates?.length > 5 && <span>… and {row.candidates.length - 5} more</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {result && <p>Direct imports only. Aliases, re-exports and indirect uses may be unverified.</p>}
+    </div>
+  );
+}

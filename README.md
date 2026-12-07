@@ -474,6 +474,12 @@ More ways people use it:
 
 ## Features
 
+### Check component reuse
+
+On a sketch in a local canvas, open **More actions → Check component reuse**. Klose reads the sketch source and compares its direct JSX imports with the current repo's component index. It shows indexed imports with their source paths, local definitions, and possible repo equivalents for inline controls such as `<button>`.
+
+The check is read-only and does not call an AI model. Suggestions use component names, not visual similarity. An unverified import may still be valid: custom aliases, barrel re-exports, indirect runtime uses, and components missing from the index are not resolved. The check does not inspect URL-only previews or built-file cards.
+
 ### Live, grounded previews
 
 Sketches render **real component code** (written by the agent) inside a sandboxed iframe, styled with

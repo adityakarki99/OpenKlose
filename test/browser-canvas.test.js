@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,9 +62,9 @@ async function eventually(fn, what, timeout = 8000) {
 }
 
 /** A project with two sketches side by side, opened on the canvas. */
-async function openCanvas({ comments = [] } = {}) {
+async function openCanvas({ comments = [], code = CARD } = {}) {
   const project = await store.createProject(cwd, `Test ${Date.now()}`);
-  const a = await store.addNode(cwd, project.id, { name: 'Card A', code: CARD, x: 100, y: 100, width: 420, height: 300, comments });
+  const a = await store.addNode(cwd, project.id, { name: 'Card A', code, x: 100, y: 100, width: 420, height: 300, comments });
   const b = await store.addNode(cwd, project.id, { name: 'Card B', code: CARD, x: 600, y: 100, width: 420, height: 300 });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -75,6 +75,28 @@ async function openCanvas({ comments = [] } = {}) {
 }
 
 const select = (page, id) => page.locator(`[data-node-id="${id}"]`).click({ position: { x: 200, y: 16 } });
+
+test('component reuse distinguishes an indexed import from an inline control', { skip }, async () => {
+  await mkdir(path.join(cwd, 'reuse-test'), { recursive: true });
+  await writeFile(path.join(cwd, 'reuse-test', 'button.tsx'), 'export function Button() { return <button>Real</button>; }');
+  const { page, a, errors } = await openCanvas({
+    code: "import { Button } from './reuse-test/button'; export default () => <><Button/><button>Inline</button></>;",
+  });
+  try {
+    await select(page, a.id);
+    await page.getByRole('toolbar', { name: 'Card A actions' }).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Check component reuse…' }).click();
+    const panel = page.getByRole('dialog', { name: 'Component reuse' });
+    await panel.getByRole('heading', { name: 'Reused from this repo' }).waitFor();
+    await panel.getByRole('heading', { name: 'Possible alternatives in this repo' }).waitFor();
+    assert.match(await panel.innerText(), /reuse-test\/button\.tsx:1/);
+    await panel.getByRole('button', { name: 'Close component reuse' }).click();
+    assert.equal(await panel.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
 
 test('opening a file writes nothing and reads as saved', { skip }, async () => {
   const { page, project, errors } = await openCanvas();

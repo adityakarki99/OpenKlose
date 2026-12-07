@@ -1,8 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
 import { buildLintText, findingLine } from '../../lib/lintText.js';
+import { STATIC } from '../../lib/mode';
+
+const ComponentReusePanel = lazy(() => import('./ComponentReusePanel'));
 
 type CaptureState = 'idle' | 'working' | 'done' | 'error';
 
@@ -331,8 +334,9 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   onClassify,
   onLint,
 }) => {
-  const [open, setOpen] = useState<'details' | 'menu' | 'lint' | null>(null);
+  const [open, setOpen] = useState<'details' | 'menu' | 'lint' | 'reuse' | null>(null);
   const [classifying, setClassifying] = useState(false);
+  const canCheckReuse = !STATIC && !!node.code && !node.url && node.status !== 'built';
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open !== null, ref, () => setOpen(null));
   useEffect(() => setOpen(null), [node.id]);
@@ -394,6 +398,11 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
                 <span className="flex items-center gap-2"><Palette size={14} /> Check tokens…</span>
               </button>
             )}
+            {canCheckReuse && (
+              <button type="button" role="menuitem" className={menuItem} onClick={() => setOpen('reuse')}>
+                <span className="flex items-center gap-2"><Layers size={14} /> Check component reuse…</span>
+              </button>
+            )}
             {jevAvailable && onClassify && (
               <button
                 type="button"
@@ -428,6 +437,13 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         {open === 'details' && (
           <div role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
             <SketchDetails key={node.id} node={node} onUpdate={onUpdate} />
+          </div>
+        )}
+        {open === 'reuse' && canCheckReuse && (
+          <div className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+            <Suspense fallback={<p role="status" className="p-3 text-xs text-app-muted">Loading check…</p>}>
+              <ComponentReusePanel code={node.code!} onClose={() => setOpen(null)} />
+            </Suspense>
           </div>
         )}
         {open === 'lint' && onLint && (

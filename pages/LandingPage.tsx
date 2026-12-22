@@ -30,7 +30,7 @@ const CanvasPicture: React.FC = () => (
             <span className="point-tag absolute bottom-full left-[-4px] mb-[3px]">button</span>
             <span className="rounded-md bg-app-primary px-5 py-2.5 text-base font-semibold text-app-surface-elevated outline-3 outline-offset-1 outline-app-point-line">Subscribe</span>
             {/* From the button's edge, over the card's padding, to the comment below. */}
-            <span className="absolute right-5 top-[calc(100%+4px)] z-10 h-[52px] w-[2.5px] bg-app-point-line" />
+            <span className="line-draw absolute right-5 top-[calc(100%+4px)] z-10 h-[52px] w-[2.5px] bg-app-point-line" />
           </div>
         </div>
       </div>

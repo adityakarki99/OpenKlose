@@ -221,4 +221,15 @@
       opacity: 0;
     }
   }
+
+  /* The home page's red line runs from the button to its comment, once. */
+  .line-draw {
+    transform-origin: top;
+    animation: line-draw 600ms var(--ease-out) 350ms backwards;
+  }
+  @keyframes line-draw {
+    from {
+      transform: scaleY(0);
+    }
+  }
 }

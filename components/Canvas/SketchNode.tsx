@@ -12,6 +12,7 @@ import { CommentComposer, CommentThread } from './CommentSlip';
 import { Rect, Slip, SlipView } from './Slip';
 import type { Tool } from './ActionBar';
 import { FlowApproval, FlowChip } from './FlowApproval';
+import { PIN, edgePin } from '../../lib/pinLayout.js';
 import { openComments } from '../../lib/feedback.js';
 import { MAX_SNAPSHOT_CHARS } from '../../server/storeCore.js';
 import { harnessAddress } from '../../server/harnessCore.js';
@@ -373,6 +374,12 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     const bottom = Math.min(previewArea.height, y + height);
     return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
   })();
+  // Comments whose element isn't there any more, or can't be seen now, still need a place.
+  const onEdge = comments.filter((c) => !c.element || !showPins || pinPositions.some((p) => p.id === c.id && !p.found));
+  const edgePlaces = onEdge.map((_, i) => edgePin(i, node.width * zoom));
+  const slipPin = slip === 'thread' && !pointed ? edgePlaces[onEdge.indexOf(activeComment!)] : undefined;
+  /** The comment being written or read is about all of it, so the sketch's own edge is what turns red. */
+  const wholePointed = (slip === 'compose' || slip === 'thread') && !slipElement;
   const slipClosed = (selector: string) => () => {
     onCloseSlip();
     // The keyboard goes back to the tool it came from.
@@ -395,7 +402,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         onKeyboardSelect(node.id);
       }}
       className={`absolute flex flex-col rounded-[10px] bg-app-surface-elevated outline-solid outline-[length:var(--edge)] ${
-        isSelected || agentBadge ? 'outline-app-primary' : 'outline-app-frame hover:outline-app-primary'
+        wholePointed ? 'outline-app-point-line' : isSelected || agentBadge ? 'outline-app-primary' : 'outline-app-frame hover:outline-app-primary'
       }`}
       // The edge lies outside the frame, at one width whatever the zoom, so the preview gets the whole frame.
       style={{ left: node.x, top: node.y, width: node.width, height: node.height, '--edge': `${edge / zoom}px` } as React.CSSProperties}
@@ -408,7 +415,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       }}
       onClick={(e) => onSelect(node.id, e)}
     >
-      {isSelected && !isGesturing && (
+      {/* While something is being pointed at, only that and its box are up. */}
+      {isSelected && !isGesturing && !slip && (
         <SketchToolbar
           node={node}
           zoom={zoom}
@@ -430,7 +438,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           onLint={onLint ? () => onLint(node.id) : undefined}
         />
       )}
-      {isSelected && !isGesturing && roomForControls && (
+      {isSelected && !isGesturing && !slip && roomForControls && (
         <SketchSizePanel node={node} zoom={zoom} onResize={onResize} onFit={hasPreview ? handleFit : undefined} canFit={canFit} />
       )}
 
@@ -439,10 +447,11 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           key={slip}
           label={slip === 'compose' ? 'New comment' : slip === 'thread' ? `Comment ${comments.indexOf(activeComment!) + 1}` : undefined}
           anchor={pointed && { ...pointed, y: pointed.y + headerHeight }}
+          pin={slipPin && { ...slipPin, width: PIN, height: PIN }}
           frame={node}
           zoom={zoom}
           view={slipView}
-          placeKey={slipPinId ?? ''}
+          placeKey={`${activeComment?.id ?? ''} ${slipPinId ?? ''}`}
           waiting={!!slipPinId && showPins && !slipPosition}
           width={slip === 'style' ? 320 : 288}
         >
@@ -706,6 +715,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             positions={pinPositions}
             areaWidth={previewArea.width}
             areaHeight={previewArea.height}
+            taken={edgePlaces.map((p) => ({ x: p.x, y: p.y - headerHeight * zoom }))}
             zoom={zoom}
             activeCommentId={activeComment?.id ?? null}
             onPinClick={(commentId) => onPinClick(node.id, commentId)}
@@ -714,8 +724,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       )}
       <EdgePins
         comments={comments}
-        // Comments whose element isn't there any more, or can't be seen now, still need a place.
-        belongs={(c) => !c.element || !showPins || pinPositions.some((p) => p.id === c.id && !p.found)}
+        onEdge={onEdge}
+        frameWidth={node.width}
         zoom={zoom}
         activeCommentId={activeComment?.id ?? null}
         onPinClick={(commentId) => onPinClick(node.id, commentId)}
@@ -731,7 +741,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         </div>
       )}
 
-      {isSelected &&
+      {isSelected && !slip &&
         HANDLES.filter((h) => roomForControls || h.key === 'se').map((h) => (
           <div
             key={h.key}

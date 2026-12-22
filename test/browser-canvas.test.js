@@ -179,7 +179,10 @@ test('each comment copies on its own, and Fit lives in the size panel', { skip }
   }, 'only c2 marked sent');
   await page.getByRole('button', { name: /^Copy 1 new for agent$/ }).waitFor();
 
+  // The sketch's own tools come back once the comment is closed.
+  await page.keyboard.press('Escape');
   // Fitting the frame is a sizing control now, not a toolbar action.
+  await page.getByRole('group', { name: 'Frame size' }).waitFor();
   assert.equal(await page.getByRole('toolbar').getByRole('button', { name: 'Fit frame to preview' }).count(), 0);
   assert.equal(await page.getByRole('group', { name: 'Frame size' }).getByRole('button', { name: 'Fit frame to preview' }).count(), 1);
   assert.deepEqual(errors, []);

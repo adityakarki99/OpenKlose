@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, Monitor, MoreHorizontal, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MoreHorizontal, Palette, Scan, Sparkles, Trash2, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
 import { buildLintText, findingLine } from '../../lib/lintText.js';
@@ -202,11 +202,16 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
   );
 };
 
-const PRESET_ICONS: Record<string, React.ElementType> = {
-  Mobile: Smartphone,
-  Tablet,
-  Desktop: Monitor,
-  Card: RectangleHorizontal,
+/** A preset's outline, all drawn to one scale, so they tell apart by shape and size. */
+const PresetShape: React.FC<{ width: number; height: number }> = ({ width, height }) => {
+  const scale = 18 / Math.max(...SIZE_PRESETS.map((p) => p.width));
+  const w = width * scale;
+  const h = height * scale;
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x={10 - w / 2} y={10 - h / 2} width={w} height={h} rx="1" />
+    </svg>
+  );
 };
 
 /**
@@ -271,7 +276,6 @@ export const SketchSizePanel: React.FC<{
         ))}
         <span className="my-0.5 h-px w-7 bg-app-border" aria-hidden="true" />
         {SIZE_PRESETS.map((preset) => {
-          const Icon = PRESET_ICONS[preset.label] || RectangleHorizontal;
           const active = Math.round(node.width) === preset.width && Math.round(node.height) === preset.height;
           return (
             <button
@@ -285,7 +289,7 @@ export const SketchSizePanel: React.FC<{
                 active ? 'bg-app-primary text-app-surface-elevated' : 'text-app-secondary hover:bg-app-surface-soft hover:text-app-primary'
               }`}
             >
-              <Icon size={15} />
+              <PresetShape width={preset.width} height={preset.height} />
             </button>
           );
         })}

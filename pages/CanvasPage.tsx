@@ -1207,8 +1207,8 @@ const CanvasPage: React.FC = () => {
                     </div>
                     <p className="flex items-center gap-2 text-sm text-app-muted">
                       <span className="relative flex h-2 w-2" aria-hidden="true">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-app-built opacity-60" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-app-built" />
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-app-primary opacity-60" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-app-primary" />
                       </span>
                       Listening for changes from the agent
                     </p>
@@ -1301,10 +1301,15 @@ const CanvasPage: React.FC = () => {
             />
           </div>
           <div className="relative flex flex-col items-center gap-2">
-            {toast ? (
-              <Toast toast={toast} onDismiss={dismissToast} />
-            ) : (
-              pickHint && <p role="status" className="slip-in rounded-lg bg-app-primary px-3 py-1.5 text-[15px] font-medium text-app-surface-elevated">{pickHint}</p>
+            {/* On a narrow canvas the zoom control sits right above the bar: messages go above that. */}
+            {(toast || pickHint) && (
+              <div className="flex max-w-full justify-center @max-[860px]:mb-[52px]">
+                {toast ? (
+                  <Toast toast={toast} onDismiss={dismissToast} />
+                ) : (
+                  <p role="status" className="slip-in rounded-lg bg-app-primary px-3 py-1.5 text-[15px] font-medium text-app-surface-elevated">{pickHint}</p>
+                )}
+              </div>
             )}
             <div className="pointer-events-auto max-w-full">
               <ActionBar

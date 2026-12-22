@@ -1,8 +1,8 @@
 import React from 'react';
 import type { Comment, PinPosition } from '../../types';
 import { commentStatus } from '../../lib/feedback.js';
+import { PIN, edgePin, spreadPins } from '../../lib/pinLayout.js';
 
-export const PIN = 26;
 const SHAPE = { width: PIN, height: PIN, borderRadius: `${PIN / 2}px ${PIN / 2}px ${PIN / 2}px 3px` };
 
 /** Red while it is the one being looked at; filled until the agent has been given it, then outlined. */
@@ -11,7 +11,10 @@ const pinColor = (comment: Comment, active: boolean) =>
     ? 'border-app-point bg-app-point text-white'
     : commentStatus(comment) === 'new'
       ? 'border-app-primary bg-app-primary text-app-surface-elevated'
-      : 'border-app-border-strong bg-app-surface-elevated text-app-primary';
+      : 'border-app-primary bg-app-surface-elevated text-app-primary';
+/** On the canvas a pin can sit on any design, light or dark, so a filled one gets a rim in the opposite tone. */
+const pinRim = (comment: Comment, active: boolean) =>
+  active || commentStatus(comment) === 'new' ? 'border-app-surface-elevated' : '';
 const PIN_CLASS = 'grid flex-shrink-0 place-items-center border-[1.5px] text-[13px] font-bold tabular-nums';
 
 /** A comment's number, drawn like its pin. */
@@ -27,7 +30,7 @@ function anchorFor(pos: PinPosition | undefined, areaWidth: number, areaHeight: 
   return { left: Math.min(Math.max(right, 0), areaWidth), top: Math.max(pos.y, 0) };
 }
 
-const Pin: React.FC<{ comment: Comment; number: number; active: boolean; onClick: () => void; className?: string }> = ({ comment, number, active, onClick, className = '' }) => (
+const Pin: React.FC<{ comment: Comment; number: number; active: boolean; onClick: () => void }> = ({ comment, number, active, onClick }) => (
   <button
     type="button"
     onPointerDown={(e) => e.stopPropagation()}
@@ -37,7 +40,7 @@ const Pin: React.FC<{ comment: Comment; number: number; active: boolean; onClick
     }}
     aria-label={`Comment ${number}${comment.element ? '' : ' on the whole sketch'}: ${comment.text}`}
     aria-pressed={active}
-    className={`${PIN_CLASS} pointer-events-auto cursor-pointer transition-colors duration-150 hover:border-app-point hover:bg-app-point hover:text-white ${pinColor(comment, active)} ${className}`}
+    className={`${PIN_CLASS} pointer-events-auto cursor-pointer transition-colors duration-150 hover:bg-app-point hover:text-white ${pinColor(comment, active)} ${pinRim(comment, active)}`}
     style={SHAPE}
   >
     {number}
@@ -51,6 +54,8 @@ interface CommentPinsProps {
   /** Size of the preview area the pins sit over, in canvas units. */
   areaWidth: number;
   areaHeight: number;
+  /** Pins on the frame's edge, in screen pixels from this area's top left: these keep clear of them. */
+  taken: { x: number; y: number }[];
   /** Canvas zoom: pins keep a constant on-screen size. */
   zoom: number;
   activeCommentId: string | null;
@@ -61,40 +66,42 @@ interface CommentPinsProps {
  * Numbered pins over a sketch's preview, one per comment on an element.
  * Numbers match the comment list and the text copied for the agent.
  */
-export const CommentPins: React.FC<CommentPinsProps> = ({ comments, positions, areaWidth, areaHeight, zoom, activeCommentId, onPinClick }) => {
+export const CommentPins: React.FC<CommentPinsProps> = ({ comments, positions, areaWidth, areaHeight, taken, zoom, activeCommentId, onPinClick }) => {
   const byId = new Map<string, PinPosition>(positions.map((p) => [p.id, p]));
+  const pins = comments.flatMap((comment, index) => {
+    const anchor = comment.element ? anchorFor(byId.get(comment.id), areaWidth, areaHeight) : null;
+    return anchor ? [{ comment, number: index + 1, x: anchor.left * zoom, y: anchor.top * zoom - PIN }] : [];
+  });
+  const places = spreadPins(pins, taken);
   return (
-    <>
-      {comments.map((comment, index) => {
-        const anchor = comment.element ? anchorFor(byId.get(comment.id), areaWidth, areaHeight) : null;
-        return (
-          anchor && (
-            <div key={comment.id} className="absolute z-20 h-0 w-0" style={{ ...anchor, transform: `scale(${1 / zoom})`, transformOrigin: '0 0' }}>
-              <Pin comment={comment} number={index + 1} active={comment.id === activeCommentId} onClick={() => onPinClick(comment.id)} className="absolute bottom-0 left-0" />
-            </div>
-          )
-        );
-      })}
-    </>
-  );
-};
-
-/** Pins with no element to sit on. They hang on the frame's top-right edge, stacked downwards. */
-export const EdgePins: React.FC<{
-  comments: Comment[];
-  /** Which of them belong here; the rest are on their elements. */
-  belongs: (comment: Comment) => boolean;
-  zoom: number;
-  activeCommentId: string | null;
-  onPinClick: (commentId: string) => void;
-}> = ({ comments, belongs, zoom, activeCommentId, onPinClick }) => {
-  const pins = comments.map((comment, index) => ({ comment, number: index + 1 })).filter(({ comment }) => belongs(comment));
-  if (!pins.length) return null;
-  return (
-    <div className="absolute left-full top-0 z-20 flex flex-col gap-1 pt-3" style={{ transform: `scale(${1 / zoom}) translateX(-50%)`, transformOrigin: '0 0' }}>
-      {pins.map(({ comment, number }) => (
-        <Pin key={comment.id} comment={comment} number={number} active={comment.id === activeCommentId} onClick={() => onPinClick(comment.id)} />
+    <div className="absolute left-0 top-0 z-20 h-0 w-0" style={{ transform: `scale(${1 / zoom})`, transformOrigin: '0 0' }}>
+      {pins.map(({ comment, number }, i) => (
+        <div key={comment.id} className="absolute" style={{ left: places[i].x, top: places[i].y }}>
+          <Pin comment={comment} number={number} active={comment.id === activeCommentId} onClick={() => onPinClick(comment.id)} />
+        </div>
       ))}
     </div>
   );
 };
+
+/** Pins with no element to sit on. They hang on the frame's right edge, one under the other. */
+export const EdgePins: React.FC<{
+  comments: Comment[];
+  /** The ones that belong here, in the order they hang; the rest are on their elements. */
+  onEdge: Comment[];
+  frameWidth: number;
+  zoom: number;
+  activeCommentId: string | null;
+  onPinClick: (commentId: string) => void;
+}> = ({ comments, onEdge, frameWidth, zoom, activeCommentId, onPinClick }) => (
+  <div className="absolute left-0 top-0 z-20 h-0 w-0" style={{ transform: `scale(${1 / zoom})`, transformOrigin: '0 0' }}>
+    {onEdge.map((comment, i) => {
+      const { x, y } = edgePin(i, frameWidth * zoom);
+      return (
+        <div key={comment.id} className="absolute" style={{ left: x, top: y }}>
+          <Pin comment={comment} number={comments.indexOf(comment) + 1} active={comment.id === activeCommentId} onClick={() => onPinClick(comment.id)} />
+        </div>
+      );
+    })}
+  </div>
+);

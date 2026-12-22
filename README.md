@@ -14,7 +14,7 @@ and let the agent build it into your repo — as a real file, on a real path.
   <img alt="Node >= 18" src="https://img.shields.io/badge/node-%3E%3D18-informational">
 </p>
 
-<img src="docs/images/hero.png" alt="Klose landing page — a sketch canvas that lives inside your coding agent" width="920">
+<img src="docs/images/hero.png" alt="The Klose home page: a sketch with one button marked in red and a comment about it" width="920">
 
 </div>
 
@@ -116,7 +116,7 @@ no API keys — everything is a local server and plain JSON files under `.klose/
 ## The loop: Sketch → Preview → Comment → Build
 
 <div align="center">
-<img src="docs/images/canvas.png" alt="The Klose canvas — sketches arranged on an infinite board, each with a status and comments" width="900">
+<img src="docs/images/canvas.png" alt="The Klose canvas: sketches side by side, with numbered comments and one bar of tools at the bottom" width="900">
 </div>
 
 | Step | What happens |
@@ -558,7 +558,7 @@ build speaks your design language.
 ### Find & reuse existing components
 
 <div align="center">
-<img src="docs/images/components.png" alt="The Components tab — searchable index of the repo's real components with props and source" width="900">
+<img src="docs/images/components.png" alt="The Components page: a searchable list of the repo's real components" width="900">
 </div>
 
 The **Components** tab indexes your repo's *real* components — every exported `.tsx`/`.jsx` component,
@@ -570,7 +570,7 @@ render; ones that import repo-local modules are flagged instead). **Add to canva
 project's board as a *built* node linking the real file, so found components sit alongside your sketches.
 
 <div align="center">
-<img src="docs/images/components-detail.png" alt="A component's detail view — repo badge, live preview, props, import, and Add to canvas" width="900">
+<img src="docs/images/components-detail.png" alt="A component's details: Add to canvas, a live preview, its import line and its props" width="900">
 </div>
 
 The agent uses the same index. Before it sketches anything, `/klose` runs `npx klose components <query>`

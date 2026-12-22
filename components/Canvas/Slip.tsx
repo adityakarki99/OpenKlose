@@ -15,6 +15,8 @@ interface SlipProps {
   label?: string;
   /** What it is about, in canvas units from the frame's top left. Null for the whole sketch. */
   anchor: Rect | null;
+  /** With no anchor: the comment's pin on the sketch's edge, in screen pixels, for the line to start from. */
+  pin?: Rect;
   frame: { width: number; height: number };
   zoom: number;
   view: SlipView;
@@ -31,13 +33,14 @@ interface SlipProps {
  * lives in the sketch, so it pans with it, but is drawn at a constant size and
  * placed where the view has room (lib/slip.js).
  */
-export const Slip: React.FC<SlipProps> = ({ label, anchor, frame, zoom, view, placeKey, waiting = false, width = 288, children }) => {
+export const Slip: React.FC<SlipProps> = ({ label, anchor, pin, frame, zoom, view, placeKey, waiting = false, width = 288, children }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<ReturnType<typeof placeSlip> | null>(null);
   const [size, setSize] = useState({ width, height: 0 });
   const [maxHeight, setMaxHeight] = useState<number>();
   const scaled = (r: Rect): Rect => ({ x: r.x * zoom, y: r.y * zoom, width: r.width * zoom, height: r.height * zoom });
-  const target = scaled(anchor ?? { x: 0, y: 0, ...frame });
+  const whole = { x: 0, y: 0, width: Math.max(frame.width * zoom, pin ? pin.x + pin.width : 0), height: frame.height * zoom };
+  const target = anchor ? scaled(anchor) : whole;
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -81,7 +84,10 @@ export const Slip: React.FC<SlipProps> = ({ label, anchor, frame, zoom, view, pl
     return () => observer.disconnect();
   }, []);
 
-  const line = at && anchor ? slipLine({ anchor: target, at, size }) : null;
+  // About the whole sketch, the line runs from its edge, level with the pin or the sketch's name.
+  const beside = at?.side === 'right' || at?.side === 'left';
+  const from = anchor || !beside ? target : { ...whole, y: pin?.y ?? 0, height: pin?.height ?? 40 * zoom };
+  const line = at ? slipLine({ anchor: from, at, size }) : null;
   return (
     <div
       className="absolute left-0 top-0 z-50"

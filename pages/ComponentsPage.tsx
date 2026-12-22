@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Copy, Check, RefreshCw, Loader2, X, GitBranch, Eye, Plus, ChevronDown, Sparkles } from 'lucide-react';
 import { Menu, MenuItem } from '../components/ui/Menu';
@@ -117,14 +117,38 @@ const AddToCanvas: React.FC<{ component: RepoComponent; source: string | null }>
   );
 };
 
+const MIN_PREVIEW = 120;
+const MAX_PREVIEW = 420;
+
+/** As tall as the component asks for; one too big for the panel is drawn smaller, never cut off. */
+const SizedPreview: React.FC<{ code: string; exportName: string }> = ({ code, exportName }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  // Only ever grows: a component that fills whatever it is given must not chase its own size.
+  const [size, setSize] = useState({ width: 0, height: MIN_PREVIEW });
+  const room = ref.current?.offsetWidth || Infinity;
+  const scale = Math.min(1, MAX_PREVIEW / size.height, room / (size.width || 1));
+  return (
+    <div ref={ref} className="overflow-hidden" style={{ height: size.height * scale }}>
+      <div style={{ width: `${100 / scale}%`, height: size.height, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
+        <Preview
+          code={code}
+          exportName={exportName}
+          interactive={false}
+          onContentSize={(next) => setSize((prev) => (next.width > prev.width || next.height > prev.height ? { width: Math.max(prev.width, next.width), height: Math.max(prev.height, next.height) } : prev))}
+        />
+      </div>
+    </div>
+  );
+};
+
 const LivePreview: React.FC<{ component: RepoComponent; source: string | null }> = ({ component, source }) => {
   if (!component.previewable) {
     return <p className="text-[15px] leading-snug text-app-secondary">It can't be drawn on its own: this file imports modules that only resolve inside your app.</p>;
   }
   return (
     <>
-      <div className="h-56 w-full overflow-hidden rounded-lg border-[1.5px] border-app-border">
-        {source ? <Preview code={source} exportName={component.name} interactive={false} /> : <div className="grid h-full place-items-center"><Loader2 size={18} className="animate-spin" /></div>}
+      <div className="w-full rounded-lg border-[1.5px] border-app-border bg-app-surface p-3">
+        {source ? <SizedPreview key={component.name} code={source} exportName={component.name} /> : <div className="grid h-40 place-items-center"><Loader2 size={18} className="animate-spin" /></div>}
       </div>
       <p className="mt-1.5 text-sm text-app-muted">Drawn on its own in a sandbox, with no props given.</p>
     </>

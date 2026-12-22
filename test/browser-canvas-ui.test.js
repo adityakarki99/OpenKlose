@@ -254,6 +254,27 @@ test('a deleted comment comes back from the toast', { skip }, async () => {
   await done();
 });
 
+test('a comment on the whole sketch is joined to it, and the tools step back while it is read', { skip }, async () => {
+  const { page, pick, done } = await open({ comments: [{ id: 'c1', text: 'First', createdAt: 1 }, { id: 'c2', text: 'Second', createdAt: 2 }] });
+  await pick(0);
+  await page.getByRole('group', { name: 'Frame size' }).waitFor();
+  const pin = page.getByRole('button', { name: /^Comment 2 on the whole sketch/ });
+  await pin.click();
+  const slip = page.getByRole('dialog', { name: 'Comment 2' });
+  const line = page.getByTestId('slip-line').locator('polyline');
+  await line.waitFor({ state: 'attached' });
+  const [pinBox, slipBox, lineBox] = [await pin.boundingBox(), await slip.boundingBox(), await line.boundingBox()];
+  const near = (a, b) => Math.abs(a - b) <= 3;
+  assert.ok(near(lineBox.x, pinBox.x + pinBox.width) && near(lineBox.x + lineBox.width, slipBox.x), 'from the pin to the box');
+  assert.ok(near(lineBox.y, pinBox.y + pinBox.height / 2), 'level with the pin');
+  assert.equal(await page.getByRole('group', { name: 'Frame size' }).count(), 0);
+  assert.equal(await page.getByRole('toolbar', { name: / actions$/ }).count(), 0);
+  await page.keyboard.press('Escape');
+  await slip.waitFor({ state: 'detached' });
+  await page.getByRole('group', { name: 'Frame size' }).waitFor();
+  await done();
+});
+
 test('project context is saved as it is typed, and Escape closes it', { skip }, async () => {
   const { page, stored, done } = await open();
   await fromMenu(page, 'Project context');

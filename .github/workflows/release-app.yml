@@ -177,6 +177,18 @@ jobs:
           test -f "$APP/Contents/Resources/klose-package/bin/klose.js"
           test -f "$APP/Contents/Resources/klose-package/web/dist/index.html"
 
+      # The app has no Node but its own, so the user's dev server runs on that
+      # one. Skipped for the Intel Mac build: this runner's packages are arm64.
+      - name: Check a real app starts on the stage with the bundled Node
+        if: matrix.platform != 'darwin-x86_64'
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            APP="apps/desktop/src-tauri/target/$TARGET/release/bundle/macos/Klose.app/Contents"
+            node apps/desktop/scripts/check-stage.mjs "$APP/MacOS/node" "$APP/Resources/klose-package/bin/klose.js"
+          else
+            node apps/desktop/scripts/check-stage.mjs "apps/desktop/src-tauri/binaries/node-$TARGET.exe" apps/desktop/src-tauri/resources/klose/bin/klose.js
+          fi
+
       - name: Collect the installers
         run: |
           BUNDLE="apps/desktop/src-tauri/target/$TARGET/release/bundle"

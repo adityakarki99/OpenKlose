@@ -715,6 +715,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             positions={pinPositions}
             areaWidth={previewArea.width}
             areaHeight={previewArea.height}
+            headerHeight={headerHeight}
             taken={edgePlaces.map((p) => ({ x: p.x, y: p.y - headerHeight * zoom }))}
             zoom={zoom}
             activeCommentId={activeComment?.id ?? null}

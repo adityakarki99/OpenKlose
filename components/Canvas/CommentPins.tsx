@@ -54,6 +54,8 @@ interface CommentPinsProps {
   /** Size of the preview area the pins sit over, in canvas units. */
   areaWidth: number;
   areaHeight: number;
+  /** The sketch's name bar above that area. */
+  headerHeight: number;
   /** Pins on the frame's edge, in screen pixels from this area's top left: these keep clear of them. */
   taken: { x: number; y: number }[];
   /** Canvas zoom: pins keep a constant on-screen size. */
@@ -66,13 +68,14 @@ interface CommentPinsProps {
  * Numbered pins over a sketch's preview, one per comment on an element.
  * Numbers match the comment list and the text copied for the agent.
  */
-export const CommentPins: React.FC<CommentPinsProps> = ({ comments, positions, areaWidth, areaHeight, taken, zoom, activeCommentId, onPinClick }) => {
+export const CommentPins: React.FC<CommentPinsProps> = ({ comments, positions, areaWidth, areaHeight, headerHeight, taken, zoom, activeCommentId, onPinClick }) => {
   const byId = new Map<string, PinPosition>(positions.map((p) => [p.id, p]));
   const pins = comments.flatMap((comment, index) => {
     const anchor = comment.element ? anchorFor(byId.get(comment.id), areaWidth, areaHeight) : null;
     return anchor ? [{ comment, number: index + 1, x: anchor.left * zoom, y: anchor.top * zoom - PIN }] : [];
   });
-  const places = spreadPins(pins, taken);
+  // Its own sketch, give or take the half that pins on the edge stick out.
+  const places = spreadPins(pins, taken, { left: -PIN / 2, top: -headerHeight * zoom - PIN / 2, right: areaWidth * zoom - PIN / 2, bottom: areaHeight * zoom - PIN / 2 });
   return (
     <div className="absolute left-0 top-0 z-20 h-0 w-0" style={{ transform: `scale(${1 / zoom})`, transformOrigin: '0 0' }}>
       {pins.map(({ comment, number }, i) => (

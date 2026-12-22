@@ -12,27 +12,24 @@ export const SuggestedPrompts: React.FC<{ compact?: boolean }> = ({ compact }) =
   const copy = (id: string, prompt: string) => {
     navigator.clipboard?.writeText(prompt).then(() => {
       setCopied(id);
-      window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
+      window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1800);
     });
   };
   return (
-    <div className="space-y-1.5">
+    <ul className="divide-y-[1.5px] divide-app-border">
       {SUGGESTED_PROMPTS.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          onClick={() => copy(p.id, p.prompt)}
-          title={`Copy "${p.prompt}"`}
-          className="flex w-full items-center justify-between gap-3 rounded-xl border border-app-border bg-app-surface-elevated px-4 py-2.5 text-left transition-colors hover:border-app-border-strong"
-        >
+        <li key={p.id} className="flex items-center justify-between gap-4 py-3">
           <span className="min-w-0">
-            <span className="block text-xs font-medium text-app-muted">{p.title}</span>
-            <span className="block break-words font-mono text-sm text-app-primary">{p.prompt}</span>
-            {!compact && <span className="mt-0.5 block text-xs text-app-subtle">{p.hint}</span>}
+            <span className="block text-[15px] font-semibold text-app-primary">{p.title}</span>
+            <code className="block break-words font-mono text-sm text-app-secondary">{p.prompt}</code>
+            {!compact && <span className="mt-0.5 block text-sm text-app-muted">{p.hint}</span>}
           </span>
-          {copied === p.id ? <Check size={14} className="shrink-0 text-emerald-400" /> : <Copy size={14} className="shrink-0 text-app-subtle" />}
-        </button>
+          <button type="button" onClick={() => copy(p.id, p.prompt)} aria-label={`Copy "${p.prompt}"`} className="btn flex-shrink-0">
+            {copied === p.id ? <Check size={15} /> : <Copy size={15} />}
+            <span aria-live="polite">{copied === p.id ? 'Copied' : 'Copy'}</span>
+          </button>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 };

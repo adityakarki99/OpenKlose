@@ -1,9 +1,11 @@
 import React from 'react';
 import { onlineLabels } from '../Canvas/OnlineStatus';
+import { FILE_BAR_HEIGHT } from '../Canvas/FileBar';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FolderOpen, Settings, Moon, Sun, Blocks, FolderSync, Link2 } from 'lucide-react';
-import { useSettings } from '../../contexts/SettingsContext';
+import { FolderOpen, Settings, Blocks, FolderSync, Link2 } from 'lucide-react';
 import { RepoSwitcher } from '../Hub/RepoSwitcher';
+import { Brand } from '../ui/KloseMark';
+import { ThemeButton } from '../ui/ThemeButton';
 import { STATIC } from '../../lib/mode';
 import { closeSession, useFolderSession } from '../../lib/folderSession';
 import { useShareStatus } from '../../lib/shareSession';
@@ -14,115 +16,78 @@ const FolderChip: React.FC = () => {
   const navigate = useNavigate();
   const status = useShareStatus();
   if (!session) return null;
-  if (session.kind === 'share') {
-    const label = onlineLabels[status];
-    const tone = status === 'ok' ? 'text-emerald-400' : status === 'syncing' ? 'text-blue-400' : status === 'offline' ? 'text-amber-400' : 'text-red-400';
-    return (
-      <div className="flex items-center gap-3">
-        <span className="text-app-subtle">/</span>
-        <span className="max-w-[220px] truncate text-sm font-semibold text-app-primary" title={session.name}>
-          {session.name}
-        </span>
-        <span className={`flex items-center gap-1.5 rounded-md border border-app-border px-2 py-1 text-xs ${tone}`} title="This canvas is a link your agent shared. What you do here reaches the agent; what it sketches shows up here." data-testid="share-status">
-          <Link2 size={12} />
-          {label}
-        </span>
-      </div>
-    );
-  }
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-app-subtle">/</span>
-      <span className="max-w-[220px] truncate text-sm font-semibold text-app-primary" title={session.name}>
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="max-w-[220px] truncate text-[15px] font-semibold text-app-primary" title={session.name}>
         {session.name}
       </span>
-      <button
-        type="button"
-        onClick={() => {
-          closeSession();
-          navigate('/');
-        }}
-        className="flex items-center gap-1.5 rounded-md border border-app-border px-2 py-1 text-xs text-app-muted transition-colors hover:border-app-border-strong hover:text-app-primary"
-        title="Open a different repo folder"
-      >
-        <FolderSync size={12} />
-        Switch
-      </button>
+      {session.kind === 'share' ? (
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-sm text-app-secondary" title="This canvas is a link your agent shared. What you do here reaches the agent; what it sketches shows up here." data-testid="share-status">
+          <Link2 size={14} />
+          {onlineLabels[status]}
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            closeSession();
+            navigate('/');
+          }}
+          className="btn-quiet"
+          title="Open a different repo folder"
+        >
+          <FolderSync size={15} />
+          <span className="max-sm:sr-only">Switch</span>
+        </button>
+      )}
     </div>
   );
 };
 
+/** The bar above every page that isn't a canvas: the same height and place as the canvas's own. */
 const Navbar: React.FC = () => {
-  const { settings, updateSettings } = useSettings();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isLightMode = settings.themeMode === 'light';
-
-  const navItems = [
+  const { pathname } = useLocation();
+  const pages = [
     { label: 'Files', path: '/projects', icon: FolderOpen },
     // The component index is scanned by the server; the hosted canvas has none.
     ...(STATIC ? [] : [{ label: 'Components', path: '/components', icon: Blocks }]),
   ];
 
   return (
-    <div className="relative z-20 flex w-full items-center justify-between border-b border-app-border bg-app-surface-elevated px-6 py-4 text-app-primary shadow-sm">
-      {/* Left: Logo */}
-      <div className="flex items-center gap-4">
-        <button onClick={() => navigate('/projects')} className="flex items-center gap-3 group">
-          <div className="h-8 w-8 flex-shrink-0 rounded-full bg-app-primary shadow-[0_0_20px_rgba(59,130,246,0.2)] transition-shadow group-hover:shadow-[0_0_30px_rgba(59,130,246,0.35)]" />
-          <span className="hidden font-logo text-lg font-bold tracking-tight text-app-primary sm:block">Klose</span>
-        </button>
-        {STATIC ? <FolderChip /> : <RepoSwitcher />}
-      </div>
-
-      {/* Center: Nav Links */}
-      <nav className="flex items-center gap-1">
-        {navItems.map(({ label, path, icon: Icon }) => {
-          const isActive = location.pathname === path;
+    <header className="relative z-20 flex w-full flex-shrink-0 items-stretch gap-3 border-b-[1.5px] border-app-border-strong bg-app-surface-elevated pl-2.5 pr-2.5" style={{ height: FILE_BAR_HEIGHT }}>
+      <button type="button" onClick={() => navigate('/projects')} aria-label="Klose, all files" className="cursor-pointer self-center rounded-lg px-1">
+        <Brand />
+      </button>
+      <div className="flex min-w-0 items-center">{STATIC ? <FolderChip /> : <RepoSwitcher />}</div>
+      <nav aria-label="Main" className="flex items-stretch sm:ml-2">
+        {pages.map(({ label, path, icon: Icon }) => {
+          const here = pathname === path;
           return (
             <button
               key={path}
+              type="button"
               onClick={() => navigate(path)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-                isActive
-                  ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
-                  : 'text-app-muted hover:text-app-primary hover:bg-app-surface-soft'
-              }`}
+              aria-current={here ? 'page' : undefined}
+              aria-label={label}
+              className={`relative flex cursor-pointer items-center gap-2 px-3 text-[15px] focus-visible:-outline-offset-4 ${here ? 'font-bold text-app-primary' : 'text-app-secondary hover:text-app-primary'}`}
             >
               <Icon size={16} />
-              <span className="hidden sm:inline">{label}</span>
+              <span className="max-sm:hidden">{label}</span>
+              {here && <span className="absolute inset-x-2 bottom-0 h-[3px] bg-app-action" aria-hidden="true" />}
             </button>
           );
         })}
       </nav>
-
-      {/* Right: User Menu */}
-      <div className="relative flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => updateSettings({ themeMode: isLightMode ? 'dark' : 'light' })}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-app-border bg-app-surface hover:bg-app-surface-soft text-app-muted hover:text-app-primary transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-          aria-label={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
-          title={isLightMode ? 'Switch to dark mode' : 'Switch to light mode'}
-        >
-          {isLightMode ? <Moon size={18} /> : <Sun size={18} />}
-        </button>
+      <div className="flex-1" />
+      <div className="flex items-center gap-0.5">
+        <ThemeButton />
         {/* Klose has no accounts, so this is Settings rather than a user menu. */}
-        <button
-          type="button"
-          onClick={() => navigate('/settings')}
-          className={`flex h-10 w-10 items-center justify-center rounded-full border transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 ${
-            location.pathname === '/settings'
-              ? 'border-indigo-500/30 bg-indigo-600/20 text-indigo-300'
-              : 'border-app-border bg-app-surface text-app-secondary hover:bg-app-surface-soft hover:text-app-primary'
-          }`}
-          aria-label="Settings"
-          title="Settings"
-        >
-          <Settings size={18} />
+        <button type="button" onClick={() => navigate('/settings')} aria-current={pathname === '/settings' ? 'page' : undefined} className={`btn-icon ${pathname === '/settings' ? '!bg-app-surface-soft !text-app-primary' : ''}`} aria-label="Settings" title="Settings">
+          <Settings size={17} />
         </button>
       </div>
-    </div>
+    </header>
   );
 };
 

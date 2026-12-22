@@ -122,7 +122,7 @@ that build:
   close, so the CLI never reads a half-written project.
 - The services (`services/projectService.ts` and friends) check `STATIC` and answer from
   `lib/folderBackend.ts`. What needs a process next to the repo says so: the component index,
-  Jev, the token check and "Save to repo" stay with the CLI, and the UI hides the buttons.
+  Jev, the token check and "Export to repo" stay with the CLI, and the UI hides the buttons.
 - Design tokens: the CSS half of `server/theme.js` moved to `server/themeParse.js`, also
   dependency-free, and `folderBackend.loadThemeCss` walks the folder for stylesheets and entry
   HTML the same way `theme.js` walks the disk. A Tailwind v3 `tailwind.config.js` is code the
@@ -217,19 +217,20 @@ The skill (see `plugin/skills/klose/SKILL.md`) instructs the agent to:
 
 `app.css` declares the palette in a Tailwind v4 `@theme` block (`--color-app-surface-elevated`,
 `--color-app-border-strong`, …) whose values are the RGB tokens in `index.html`, redefined there for
-the light theme. The app's CSS is compiled at build time by `@tailwindcss/vite`; only the preview
+the dark theme. Shared pieces (`.btn`, `.btn-primary`, `.box`, `.field`, `.chip`, `.point-tag`) are
+classes in the same file. `DESIGN.md` says what each colour is for. The app's CSS is compiled at build time by `@tailwindcss/vite`; only the preview
 sandbox still compiles Tailwind in the browser, since it styles code the agent writes on the fly.
 Utilities must spell the token
 exactly: `bg-app-surface-elevated`, not `bg-app-surfaceElevated`. A camelCase name generates no CSS at
 all and the element silently renders with no background or border colour — which is what had happened
-to every elevated surface on the canvas (the feedback tray, the sketch frames, the nav rail).
+to every elevated surface on the canvas (the panels, the sketch frames, the bars).
 
 ## The Canvas UI
 
 - **`/`** — a landing/home page (`pages/LandingPage.tsx`) that explains the sketch → preview →
-  comment → build loop, with a decorative mini-canvas hero and CTAs into the app. Its "New project"
+  comment → build loop, with a picture of the canvas and ways into the app. Its "New file"
   button creates a project and opens its canvas.
-- **`/projects`** — a grid of local projects (create, rename, delete), backed by the local server's
+- **`/projects`** — the list of files (create, rename, delete, export), backed by the local server's
   REST API instead of a cloud database.
 - **`/canvas/:projectId`** — an infinite pannable/zoomable board of `SketchNode`s: a name, description,
   and freeform notes, plus a status (`sketch` or `built`) and, once built, the path of the real file
@@ -258,22 +259,21 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   the minimum frame size. The canvas drives it with pointer events coalesced onto animation frames,
   and switches every preview to `pointer-events: none` for the duration of a gesture — an interactive
   iframe otherwise swallows the moves the moment the cursor crosses it.
-- A node can also carry `comments`: freeform feedback, written and read in the **feedback tray**
-  (`components/Sidebar/FeedbackTray.tsx`) docked on the right of the canvas. Open (380px) it lists
-  the comments of the selected sketch or of every sketch, holds the composer, and copies feedback for
-  the agent; collapsed (64px) it is a strip with the comment count, one entry per sketch and a copy
-  button. Its open/collapsed state is remembered in `localStorage` (the first time, it starts collapsed on a
-  window under 1100px). It floats over the canvas,
-  which fits and jumps into the area beside it. "Copy for agent" formats comments (with the sketch's name
-  and the project/node ids) via `lib/feedback.js` as text meant to be pasted straight into the coding
-  agent's chat.
+- A node can also carry `comments`: freeform feedback, written and read **beside the thing it is
+  about**. `CommentSlip.tsx` holds the box for writing one and the card for reading one; `Slip.tsx`
+  draws either next to the element with a red line between them, and `lib/slip.js` decides where it
+  goes (the side with room, clear of the bars and of the element itself). `CommentList.tsx` is every
+  comment by sketch, one click away in the bar. `ActionBar.tsx` is that bar: tools on the left, the
+  count and "Copy for agent" on the right. Copying formats comments (with the sketch's name and the
+  project/node ids) via `lib/feedback.js` as text meant to be pasted straight into the coding agent's
+  chat.
 - **Comments have a lifecycle**, derived from two optional timestamps (`lib/feedback.js`,
   `commentStatus`): *new* (neither set), *sent* (`sentAt`: a copy handed it to the agent) and
   *resolved* (`resolvedAt`, with an optional `resolution` note). A copy carries only new comments
   when there are any, else everything open, and stamps `sentAt` on what it carried. The agent
   resolves with `klose resolve` (`store.resolveComments`); resolved comments stay on the node but
   drop out of pins, counts, `klose feedback`, the copied text and the exported README. Pins, the
-  tray and the copied text all number comments by their place among the *open* ones.
+  list and the copied text all number comments by their place among the *open* ones.
 - When the live-update stream brings in a version of the project this tab didn't write, the canvas
   merges it three ways (`lib/merge.js`) against the version it last knew was on disk (its load,
   last save, or last merge): a field edited here since keeps the local value, everything else takes
@@ -295,13 +295,13 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
 - **Viewport** math lives in `lib/viewport.js`: zoom steps, zooming around a point (⌘/Ctrl +
   wheel, pinch), and fitting a rect into view. A zoom change resizes the scroll content, so the
   canvas applies the matching scroll position in a layout effect after the new size is laid out.
-  The rail, the tray and the zoom control float over the canvas, so `fitView` takes `insets` (what
+  The bars, the comment list and the zoom control lie over the canvas, so `fitView` takes `insets` (what
   they cover) and a file opens, fits and jumps into the area left free (`freeArea`). `CANVAS_MARGIN`
-  is scroll room before the canvas's top left, so a sketch at 0,0 can still clear the rail.
+  is scroll room before the canvas's top left, so a sketch at 0,0 can still clear the bars.
   `isEditableTarget` there decides when canvas shortcuts must leave a key to a text field. The selected sketch's name, status, description, notes and frame size live in a
-  **toolbar above the frame** (`SketchToolbar.tsx`: Details, Comment, Style, code, and a ⋯ menu with
-  screenshot, fit, duplicate and delete). It keeps its size on screen at any zoom, and grows to the
-  left when it would run under the tray. Frames take focus; Enter or Space selects one.
+  **toolbar above the frame** (`SketchToolbar.tsx`: screenshot, code, and a ⋯ menu with
+  details, checks, duplicate and delete). It keeps its size on screen at any zoom, and grows to the
+  left when it would run under the comment list. Frames take focus; Enter or Space selects one.
 - **Style** (`StylePanel.tsx`, `lib/styleEdit.js`) changes one element's classes without a model.
   The preview reports the clicked element and its ancestors with their full class lists
   (`styleTargets` in `lib/elementInfo.js`); `locateElement` finds the one JSX tag in the sketch's code
@@ -310,8 +310,7 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   go to the comment box. Token names and values come from the CSS previews render with, through
   `server/tokens.js`, which the token check shares. The panel remembers the element's classes for
   each version of the code it wrote, so undo and redo keep the pick; any other version (the agent's)
-  drops it. The panel is drawn in the tray's column (`styleDock`), so it never covers the sketch it
-  styles or the comments. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
+  drops it. The panel is a slip like a comment's, placed beside the element it changes. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
   `@babel/parser`.
 - A comment can optionally carry an `element` (`SelectedElementInfo`): the sandbox reports the
   clicked element's tag/text/classes/DOM-path — plus a `locator`, its nth-child path from the preview
@@ -321,16 +320,13 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   (`locate`), and the sandbox answers with their boxes (`pins`) after every render, resize and
   scroll. It finds each element by its locator, or, for older comments without one, by the best
   text/classes/breadcrumb match (`lib/pins.js`, which refuses to pin on a breadcrumb match alone).
-  Pin numbers match the tray and the copied text. Clicking a pin highlights its comment in the tray,
-  or opens it as a popup by the pin when the tray is collapsed. Comments on the whole sketch pin to
+  Pin numbers match the list and the copied text. Clicking a pin opens its comment beside it. Comments on the whole sketch pin to
   the frame's right edge.
-- **Targeting an element has two entry points, and `lib/targeting.js` decides which frame accepts a
-  pick.** The toolbar's Comment button pins targeting to that sketch for one pick (and opens the
-  tray); focusing the comment composer targets the selected sketch for as long as it holds
-  focus, so the common case needs no mode switch. A pick moves focus into the preview's iframe, so
-  the composer's blur handler ignores a blur that landed on a preview (`focusMovedIntoPreview`) and
-  the canvas hands focus back to the composer once the element arrives — the draft survives, and
-  Escape drops the targeted element before it drops the selection.
+- **Comment and Style are tools, one at a time** (`tool` in `CanvasPage.tsx`; C and S, or the bar).
+  While one is on, every sketch it can work on accepts a pick, and a click inside a preview reports the
+  element. Comment opens the composer on it; Style opens the panel. The draft belongs to the sketch, so
+  picking another element or looking elsewhere keeps it. Escape closes the slip, then the tool, then the
+  selection.
 
 ## The Bridge (`klose-bridge.js`)
 
@@ -567,8 +563,8 @@ project get` / `klose feedback`) read the same thing, and the plain path intact 
 - **Feedback triage** (`server/triage.js`) asks, per open comment, what kind of change it is and
   how much work it is (two Choice questions, one request per sketch, batched), and stores the
   answer on the comment as `triage` keyed the same way. `klose feedback --triage`,
-  `POST /api/feedback/triage`, the tray's **Triage** button; `lib/feedback.js` adds a `↳ triage:`
-  line to the copied text and a `triageSummaryLine` for the tray. This is the one Jev feature that
+  `POST /api/feedback/triage`, the comment list's **Triage** button; `lib/feedback.js` adds a `↳ triage:`
+  line to the copied text and a `triageSummaryLine` for the list. This is the one Jev feature that
   sends text the user wrote.
 - **Token lint** (`server/lint.js`) is local first: `extractClasses` pulls class names out of a
   sketch's `className` attributes (strings, `cn(...)` arguments, template literals and their holes),

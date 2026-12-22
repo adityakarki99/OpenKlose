@@ -28,12 +28,12 @@ const RealOnlyNotice: React.FC<RealOnlyNoticeProps> = ({ imports, snapshot, pend
   return (
     <div className="relative h-full w-full" data-real-only={pending ? 'pending' : problem ? 'blocked' : 'waiting'}>
       {snapshot && <img src={snapshot} alt="Last snapshot" className="h-full w-full object-contain object-top opacity-60" draggable={false} />}
-      <div className={`${snapshot ? 'absolute inset-x-3 bottom-3 rounded-xl border border-app-border bg-app-surface-elevated/95 shadow' : 'flex h-full flex-col justify-center'} px-4 py-3`}>
-        <p className="flex items-center gap-1.5 text-xs font-semibold text-app-primary">
+      <div className={`${snapshot ? 'box absolute inset-x-3 bottom-3' : 'flex h-full flex-col justify-center'} px-4 py-3`}>
+        <p className="flex items-center gap-1.5 text-[15px] font-bold text-app-primary">
           <Plug size={12} className="flex-shrink-0" aria-hidden="true" />
           {problem && !pending ? "This sketch can't run in your app yet" : 'This sketch uses real components'}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-app-secondary">
+        <p className="mt-1 text-sm leading-snug text-app-secondary">
           {pending
             ? 'Its code did not come from this machine, so Klose has not written it into your repo. Read the code, then accept it to run it in your app.'
             : problem
@@ -42,7 +42,7 @@ const RealOnlyNotice: React.FC<RealOnlyNoticeProps> = ({ imports, snapshot, pend
               ? `Start your dev server${devServer ? ` (${devServer})` : ''} to see it. The sandbox can't load your repo's modules.`
               : "It only renders next to the repo, through its dev server. This canvas can't reach one."}
         </p>
-        <p className="mt-1 truncate font-mono text-[11px] text-app-muted" title={imports.join('\n')}>
+        <p className="mt-1 truncate font-mono text-xs text-app-muted" title={imports.join('\n')}>
           imports {named}
         </p>
         {pending && onAccept && (
@@ -50,7 +50,7 @@ const RealOnlyNotice: React.FC<RealOnlyNoticeProps> = ({ imports, snapshot, pend
             type="button"
             disabled={accepting}
             onClick={onAccept}
-            className="mt-2 rounded-md border border-app-border px-2 py-1 text-xs font-medium text-app-primary hover:bg-app-surface-soft disabled:opacity-60"
+            className="btn mt-2.5"
           >
             {accepting ? 'Accepting…' : 'Run in my app'}
           </button>

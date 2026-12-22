@@ -4,59 +4,40 @@ import { listProjects, createProject, createExampleProject, deleteProject, saveP
 import { subscribeProjectChanges } from '../../lib/changeSource';
 import { openComments } from '../../lib/feedback.js';
 import { boundsOf } from '../../lib/viewport.js';
-import { Plus, Trash2, Layers, Loader2, Pencil, Check, FileText, MessageSquare, FolderDown, CircleDot, Sparkles } from 'lucide-react';
-import { Button } from '../DesignSystem/Button';
-import { Card } from '../DesignSystem/Card';
-import { Input } from '../DesignSystem/Input';
-
-// --- Components ---
+import { Plus, Trash2, Loader2, Pencil, Check, FileText, FolderDown, MoreHorizontal } from 'lucide-react';
+import { Dialog } from '../ui/Dialog';
+import { Menu, MenuItem } from '../ui/Menu';
+import { Note } from '../ui/Note';
 
 // One column template shared by the header and every row, so the numbers line up.
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_64px_96px_56px_140px_72px_48px] items-center gap-x-3';
+// A narrow window keeps the name and the menu; the rest is said under the name.
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_40px] items-center gap-x-4 md:grid-cols-[minmax(0,1fr)_64px_60px_88px_172px_72px_40px]';
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * The "In repo" cell: whether this file's folder in the repo matches the
  * canvas, and the one action that fixes it when it doesn't.
  */
-const RepoCell = ({ repo, isSaving, onSave }: { repo?: RepoSave; isSaving: boolean; onSave: (e: React.MouseEvent) => void }) => {
+const RepoCell = ({ repo, isSaving, onSave }: { repo?: RepoSave; isSaving: boolean; onSave: () => void }) => {
     // The hosted canvas leaves writing files into the repo to the CLI.
-    if (!canSaveToRepo) return <span className="text-xs text-app-subtle" title="Save to the repo with: npx klose project export">—</span>;
-    if (isSaving) {
+    if (!canSaveToRepo) return <span className="text-sm text-app-muted" title="Export to the repo with: npx klose project export">With the CLI</span>;
+    if (repo?.state === 'saved' && !isSaving) {
         return (
-            <span className="flex items-center gap-1.5 text-xs text-app-muted">
-                <Loader2 size={12} className="animate-spin" />
-                Saving…
+            <span className="flex items-center gap-1.5 text-[15px] text-app-secondary" title={`Exported to ${repo.dir}`}>
+                <Check size={15} /> Exported
             </span>
-        );
-    }
-    if (repo?.state === 'saved') {
-        return (
-            <span className="flex items-center gap-1 text-xs text-emerald-400" title={`Saved to ${repo.dir}`}>
-                <Check size={13} />
-                Saved
-            </span>
-        );
-    }
-    if (repo?.state === 'changed') {
-        return (
-            <button
-                onClick={onSave}
-                title={`The canvas changed since it was saved to ${repo.dir}`}
-                className="flex items-center gap-1.5 rounded-md bg-amber-400/15 px-2 py-1 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-400/25"
-            >
-                <CircleDot size={11} />
-                Changed · Save
-            </button>
         );
     }
     return (
         <button
+            type="button"
             onClick={onSave}
-            title="Write this file into the repo: a README plus one .tsx per sketch"
-            className="flex items-center gap-1.5 rounded-md border border-dashed border-app-border-strong px-2 py-1 text-xs font-medium text-app-secondary transition-colors hover:border-ceko-accent/60 hover:text-app-primary"
+            disabled={isSaving}
+            title={repo?.state === 'changed' ? `The canvas changed since it was exported to ${repo.dir}` : 'Write this file into the repo: a README plus one .tsx per sketch'}
+            className="btn relative !min-h-8 !px-2.5"
         >
-            <FolderDown size={11} />
-            Save to repo
+            {isSaving ? <Loader2 size={14} className="animate-spin" /> : <FolderDown size={14} />}
+            {isSaving ? 'Exporting…' : repo?.state === 'changed' ? 'Export again' : 'Export to repo'}
         </button>
     );
 };
@@ -72,7 +53,7 @@ const SketchThumb = ({ project }: { project: Project }) => {
     const bounds = boundsOf(nodes);
     if (!bounds) {
         return (
-            <span className="grid h-[30px] w-[44px] shrink-0 place-items-center rounded-md border border-dashed border-app-border text-app-muted" aria-hidden="true">
+            <span className="grid h-[30px] w-[44px] shrink-0 place-items-center rounded border-[1.5px] border-app-border text-app-muted" aria-hidden="true">
                 <FileText size={13} />
             </span>
         );
@@ -82,7 +63,7 @@ const SketchThumb = ({ project }: { project: Project }) => {
     const ox = (W - bounds.width * scale) / 2;
     const oy = (H - bounds.height * scale) / 2;
     return (
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="shrink-0 rounded-md border border-app-border bg-app-bg" aria-hidden="true">
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="shrink-0 rounded border-[1.5px] border-app-border bg-app-bg" aria-hidden="true">
             {nodes.map((n) => (
                 <rect
                     key={n.id}
@@ -91,7 +72,7 @@ const SketchThumb = ({ project }: { project: Project }) => {
                     width={Math.max(2, n.width * scale)}
                     height={Math.max(2, n.height * scale)}
                     rx={1}
-                    className={n.status === 'built' ? 'fill-emerald-400/60' : 'fill-app-secondary/35'}
+                    className={n.status === 'built' ? 'fill-app-built' : 'fill-app-frame'}
                 />
             ))}
         </svg>
@@ -100,14 +81,14 @@ const SketchThumb = ({ project }: { project: Project }) => {
 
 interface FileRowProps {
     project: Project;
-    onClick: () => void;
-    onDelete: (e: React.MouseEvent) => void;
-    onSaveToRepo: (e: React.MouseEvent) => void;
+    onOpen: () => void;
+    onDelete: () => void;
+    onSaveToRepo: () => void;
     isSavingToRepo: boolean;
     timeAgo: string;
     isRenaming: boolean;
     renameValue: string;
-    onRenameStart: (e: React.MouseEvent) => void;
+    onRenameStart: () => void;
     onRenameChange: (val: string) => void;
     onRenameSubmit: () => void;
     onRenameCancel: () => void;
@@ -115,7 +96,7 @@ interface FileRowProps {
 
 const FileRow = ({
     project,
-    onClick,
+    onOpen,
     onDelete,
     onSaveToRepo,
     isSavingToRepo,
@@ -153,96 +134,58 @@ const FileRow = ({
     };
 
     return (
-        <div
-            onClick={onClick}
-            className={`group ${COLUMNS} cursor-pointer rounded-xl border border-app-border bg-app-surface px-4 py-2.5 transition-colors duration-200 hover:border-app-border-strong`}
-        >
+        <li className={`${COLUMNS} group relative px-4 py-3 hover:bg-app-surface-soft`}>
             <div className="flex min-w-0 items-center gap-3">
                 <SketchThumb project={project} />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                     {isRenaming ? (
                         <input
                             ref={inputRef}
                             type="text"
+                            aria-label={`New name for ${project.name}`}
                             value={renameValue}
                             onChange={(e) => onRenameChange(e.target.value)}
-                            onClick={(e) => e.stopPropagation()}
                             onKeyDown={handleKeyDown}
                             onBlur={() => onRenameSubmit()}
-                            className="w-full max-w-xs rounded border border-ceko-accent/50 bg-app-bg px-1 py-0.5 text-sm text-app-primary focus:outline-none"
+                            className="field relative max-w-xs !py-1 text-base font-semibold"
                         />
                     ) : (
-                        <h3 className="truncate text-sm font-semibold text-app-primary">{project.name}</h3>
+                        <h2 className="truncate text-base font-semibold text-app-primary">
+                            {/* The button covers the row, so anywhere on it opens the file. */}
+                            <button type="button" onClick={onOpen} className="cursor-pointer after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-app-primary">
+                                {project.name}
+                            </button>
+                        </h2>
                     )}
-                    <div className="truncate font-mono text-xs text-app-muted">
-                        {inRepo ? `${project.repo!.dir}/` : 'not in the repo yet'}
-                    </div>
+                    <p className="truncate text-sm text-app-muted">
+                        <span className="md:hidden">{nodes.length} sketch{nodes.length === 1 ? '' : 'es'}{comments > 0 && `, ${plural(comments, 'comment')}`}, {timeAgo}</span>
+                        <span className={`max-md:hidden ${inRepo ? 'font-mono text-[13px]' : ''}`}>{inRepo ? `${project.repo!.dir}/` : 'Not in the repo yet'}</span>
+                    </p>
                 </div>
             </div>
 
-            <span className="flex items-center justify-end gap-1 text-xs tabular-nums text-app-muted">
-                <Layers size={12} className="text-app-muted" />
-                {nodes.length}
-            </span>
-
-            <span className="flex items-center justify-end gap-2" title={`${built} of ${nodes.length} sketches built`}>
-                <span className="h-1 w-8 overflow-hidden rounded-full bg-app-surface-soft">
-                    <span
-                        className="block h-full rounded-full bg-emerald-400"
-                        style={{ width: nodes.length ? `${(built / nodes.length) * 100}%` : 0 }}
-                    />
-                </span>
-                <span className="text-xs tabular-nums text-app-muted">{built}/{nodes.length}</span>
-            </span>
-
-            <span className="flex justify-end">
-                {comments > 0 ? (
-                    <span
-                        className="flex items-center gap-1 rounded-md bg-amber-400/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-amber-300"
-                        title={`${comments} open comment${comments === 1 ? '' : 's'}`}
-                    >
-                        <MessageSquare size={11} />
-                        {comments}
-                    </span>
-                ) : (
-                    <span className="text-xs text-app-muted">—</span>
-                )}
-            </span>
-
-            <span>
+            <span className="text-right text-[15px] tabular-nums text-app-secondary max-md:hidden">{nodes.length}</span>
+            <span className={`text-right text-[15px] tabular-nums max-md:hidden ${built > 0 ? 'font-semibold text-app-built' : 'text-app-muted'}`}>{built}</span>
+            <span className={`text-right text-[15px] tabular-nums max-md:hidden ${comments > 0 ? 'font-semibold text-app-primary' : 'text-app-muted'}`}>{comments}</span>
+            <span className="pl-6 max-md:hidden">
                 <RepoCell repo={project.repo} isSaving={isSavingToRepo} onSave={onSaveToRepo} />
             </span>
+            <span className="whitespace-nowrap text-right text-[15px] tabular-nums text-app-muted max-md:hidden">{timeAgo}</span>
 
-            <span className="text-right text-xs tabular-nums text-app-muted">{timeAgo}</span>
-
-            <span className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                <button
-                    onClick={onRenameStart}
-                    className="rounded p-1 text-app-muted transition-colors hover:text-ceko-accent"
-                    title="Rename file"
-                    aria-label={`Rename ${project.name}`}
-                >
-                    <Pencil size={13} />
-                </button>
-                <button
-                    onClick={onDelete}
-                    className="rounded p-1 text-app-muted transition-colors hover:text-red-400"
-                    title="Delete file"
-                    aria-label={`Delete ${project.name}`}
-                >
-                    <Trash2 size={13} />
-                </button>
-            </span>
-        </div>
+            <Menu label={`More for ${project.name}`} button={<MoreHorizontal size={18} />}>
+                <MenuItem icon={<Pencil size={16} />} onClick={onRenameStart}>Rename</MenuItem>
+                {canSaveToRepo && <MenuItem icon={<FolderDown size={16} />} className="md:hidden" onClick={onSaveToRepo}>Export to repo</MenuItem>}
+                <MenuItem icon={<Trash2 size={16} />} onClick={onDelete}>Delete…</MenuItem>
+            </Menu>
+        </li>
     );
 };
 
 interface ProjectBrowserProps {
     onOpenProject: (project: Project) => void;
-    onNewProject: () => void;
 }
 
-const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewProject }) => {
+const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject }) => {
     const [projects, setProjects] = useState<Project[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isCreating, setIsCreating] = useState(false);
@@ -252,7 +195,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
 
     // Create Modal State
     const [showCreateModal, setShowCreateModal] = useState(false);
-    const [createName, setCreateName] = useState('Untitled Project');
+    const [createName, setCreateName] = useState('');
 
     // Delete confirmation: which file, and whether the delete is in flight.
     const [pendingDelete, setPendingDelete] = useState<Project | null>(null);
@@ -269,7 +212,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
             const data = await listProjects();
             setProjects(data);
         } catch (err) {
-            setError('Failed to load files');
+            setError("Couldn't load the files. Is Klose still running?");
             console.error(err);
         } finally {
             setIsLoading(false);
@@ -288,21 +231,16 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
         e.preventDefault();
         try {
             setIsCreating(true);
-            const project = await createProject(createName || 'Untitled Project');
+            const project = await createProject(createName.trim() || 'Untitled Project');
             setShowCreateModal(false);
-            setCreateName('Untitled Project');
+            setCreateName('');
             onOpenProject(project);
         } catch (err) {
-            setError('Failed to create file');
+            setError("Couldn't create the file");
             console.error(err);
         } finally {
             setIsCreating(false);
         }
-    };
-
-    const handleDelete = (e: React.MouseEvent, project: Project) => {
-        e.stopPropagation();
-        setPendingDelete(project);
     };
 
     const confirmDelete = async () => {
@@ -313,7 +251,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
             setProjects(prev => prev.filter(p => p.id !== pendingDelete.id));
             setPendingDelete(null);
         } catch (err) {
-            setError('Failed to delete file');
+            setError("Couldn't delete the file");
             console.error(err);
         } finally {
             setIsDeleting(false);
@@ -332,22 +270,20 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
         }
     };
 
-    const handleSaveToRepo = async (e: React.MouseEvent, id: string) => {
-        e.stopPropagation();
+    const handleSaveToRepo = async (id: string) => {
         try {
             setSavingId(id);
             const { repo } = await saveProjectToRepo(id);
             setProjects(prev => prev.map(p => (p.id === id ? { ...p, repo } : p)));
         } catch (err) {
-            setError(err instanceof Error ? `Couldn't save to the repo: ${err.message}` : "Couldn't save to the repo");
+            setError(err instanceof Error ? `Couldn't export to the repo: ${err.message}` : "Couldn't export to the repo");
             console.error(err);
         } finally {
             setSavingId(null);
         }
     };
 
-    const handleRenameStart = (e: React.MouseEvent, project: Project) => {
-        e.stopPropagation();
+    const handleRenameStart = (project: Project) => {
         setRenamingId(project.id);
         setRenameValue(project.name);
     };
@@ -371,7 +307,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
             setRenamingId(null);
         } catch (err) {
             console.error('Failed to rename file:', err);
-            setError('Failed to rename file');
+            setError("Couldn't rename the file");
             fetchProjects(); // Revert on error
         }
     };
@@ -384,7 +320,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
         const diffHours = Math.floor(diffMs / 3600000);
         const diffDays = Math.floor(diffMs / 86400000);
 
-        if (diffMins < 1) return 'Just now';
+        if (diffMins < 1) return 'just now';
         if (diffMins < 60) return `${diffMins}m ago`;
         if (diffHours < 24) return `${diffHours}h ago`;
         if (diffDays < 7) return `${diffDays}d ago`;
@@ -392,203 +328,126 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
     };
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-app-bg font-sans text-app-primary selection:bg-ceko-accent/30">
-            {/* Page Header */}
-            <div className="w-full px-8 md:px-12 pt-8 pb-4 flex items-end justify-between">
-                <div>
-                    {repoName && <div className="mb-1 text-xs font-medium text-app-muted">{repoName}</div>}
-                    <h1 className="text-2xl font-bold tracking-tight text-app-primary">Klose files</h1>
-                    <p className="mt-1 text-sm text-app-muted">One file per canvas. Save one to the repo to keep it as a planning doc.</p>
-                </div>
-                <Button
-                    variant="primary"
-                    size="md"
-                    onClick={() => setShowCreateModal(true)}
-                    leftIcon={<Plus size={16} strokeWidth={2.5} />}
-                >
-                    New file
-                </Button>
-            </div>
-
-            {/* Content */}
-            <div className="relative z-10 flex-1 overflow-auto px-8 pb-12 pt-4 md:px-12 canvas-scroll">
-                <div className="mx-auto min-w-[680px] max-w-5xl">
-                    {error && (
-                        <div className="mb-6 p-4 rounded-xl text-sm flex items-center justify-between border border-red-500/20 bg-red-500/10 text-red-400" role="alert">
-                            <span>{error}</span>
-                            <Button variant="ghost" size="sm" onClick={() => setError(null)} className="text-red-400 hover:text-red-300 text-xs">Dismiss</Button>
-                        </div>
+        <main className="h-full overflow-y-auto px-4 pb-16 pt-8 sm:px-8 md:pt-10">
+            <div className="mx-auto max-w-5xl">
+                <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+                    <div>
+                        <h1 className="text-3xl font-extrabold tracking-tight">{repoName ? `Files in ${repoName}` : 'Files'}</h1>
+                        <p className="mt-1 text-base text-app-secondary">One file is one canvas. Export one to the repo to keep it as a planning doc.</p>
+                    </div>
+                    {projects.length > 0 && (
+                        <button type="button" className="btn-primary" onClick={() => setShowCreateModal(true)}>
+                            <Plus size={16} /> New file
+                        </button>
                     )}
+                </div>
 
-                    {isLoading ? (
-                        <div className="space-y-1.5">
-                            {[1, 2, 3].map(i => (
-                                <div key={i} className="h-[58px] rounded-xl bg-ceko-surface animate-pulse" />
-                            ))}
+                {error && <Note className="mb-4" onDismiss={() => setError(null)}>{error}</Note>}
+
+                {isLoading ? (
+                    <div className="box divide-y-[1.5px] divide-app-border" role="status" aria-label="Loading files">
+                        {[1, 2, 3].map(i => (
+                            <div key={i} className="flex h-[66px] items-center gap-3 px-4">
+                                <span className="h-[30px] w-11 animate-pulse rounded bg-app-surface-soft" />
+                                <span className="h-4 w-48 animate-pulse rounded bg-app-surface-soft" />
+                            </div>
+                        ))}
+                    </div>
+                ) : projects.length === 0 ? (
+                    <div className="box p-6 sm:p-8">
+                        <h2 className="text-2xl font-bold">No files in this repo yet</h2>
+                        <p className="mt-2 max-w-[60ch] text-base leading-relaxed text-app-secondary">
+                            The quickest start is to run <code className="font-mono text-[15px] font-medium text-app-primary">/klose</code> in Claude Code and
+                            describe a component. The agent creates the file, and its sketches show up here. Or look around an example first.
+                        </p>
+                        <div className="mt-5 flex flex-wrap gap-2.5">
+                            <button type="button" className="btn-primary btn-lg" onClick={handleCreateExample} disabled={isCreating}>
+                                {isCreating && <Loader2 size={16} className="animate-spin" />} Open an example
+                            </button>
+                            <button type="button" className="btn btn-lg" onClick={() => setShowCreateModal(true)} disabled={isCreating}>
+                                <Plus size={16} /> Blank file
+                            </button>
                         </div>
-                    ) : projects.length === 0 ? (
-                        <Card variant="ghost" className="flex flex-col items-center justify-center min-h-[50vh] text-center p-8">
-                            <div className="mb-6 flex flex-col items-center gap-4">
-                                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-app-border bg-app-surface">
-                                    <FileText size={24} className="text-app-muted" />
-                                </div>
-                                <div>
-                                    <h2 className="mb-1 text-lg font-semibold text-app-primary">No Klose files in this repo yet.</h2>
-                                    <p className="max-w-md text-sm text-app-secondary">
-                                        The quickest start is to run <code className="font-mono text-app-primary">/klose</code> in Claude Code and
-                                        describe a component: the agent creates the file and its sketches show up here. Or look around an
-                                        example first.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-center gap-3">
-                                <Button
-                                    variant="primary"
-                                    size="lg"
-                                    onClick={handleCreateExample}
-                                    disabled={isCreating}
-                                    isLoading={isCreating}
-                                    leftIcon={!isCreating && <Sparkles size={16} />}
-                                >
-                                    Open an example
-                                </Button>
-                                <Button
-                                    variant="secondary"
-                                    size="lg"
-                                    onClick={() => setShowCreateModal(true)}
-                                    disabled={isCreating}
-                                    leftIcon={<Plus size={16} />}
-                                >
-                                    Blank file
-                                </Button>
-                            </div>
-                        </Card>
-                    ) : (
-                        <>
-                            <div className={`${COLUMNS} px-4 pb-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-app-muted`}>
+                    </div>
+                ) : (
+                    <>
+                        <div className="box">
+                            <div className={`${COLUMNS} border-b-[1.5px] border-app-border px-4 py-2 text-sm font-semibold text-app-muted max-md:hidden`} aria-hidden="true">
                                 <span>File</span>
                                 <span className="text-right">Sketches</span>
                                 <span className="text-right">Built</span>
-                                <span className="text-right">Notes</span>
-                                <span>In repo</span>
+                                <span className="text-right">Comments</span>
+                                <span className="pl-6">In the repo</span>
                                 <span className="text-right">Edited</span>
                                 <span />
                             </div>
-                            <div className="space-y-1.5">
+                            <ul className="divide-y-[1.5px] divide-app-border [&>li:first-child]:rounded-t-[10px] [&>li:last-child]:rounded-b-[10px] md:[&>li:first-child]:rounded-t-none">
                                 {projects.map(project => (
                                     <FileRow
                                         key={project.id}
                                         project={project}
-                                        onClick={() => onOpenProject(project)}
-                                        onDelete={(e) => handleDelete(e, project)}
-                                        onSaveToRepo={(e) => handleSaveToRepo(e, project.id)}
+                                        onOpen={() => onOpenProject(project)}
+                                        onDelete={() => setPendingDelete(project)}
+                                        onSaveToRepo={() => handleSaveToRepo(project.id)}
                                         isSavingToRepo={savingId === project.id}
                                         timeAgo={formatDate(project.updated_at)}
                                         isRenaming={renamingId === project.id}
                                         renameValue={renameValue}
-                                        onRenameStart={(e) => handleRenameStart(e, project)}
+                                        onRenameStart={() => handleRenameStart(project)}
                                         onRenameChange={setRenameValue}
                                         onRenameSubmit={handleRenameSubmit}
                                         onRenameCancel={() => setRenamingId(null)}
                                     />
                                 ))}
-                            </div>
-                            <p className="mt-4 rounded-lg border border-app-border px-3 py-2 text-xs leading-relaxed text-app-muted">
-                                Saving writes <code className="font-mono text-app-secondary">README.md</code> (notes, status, feedback) and
-                                one <code className="font-mono text-app-secondary">.tsx</code> per sketch into the file's folder. The canvas
-                                itself stays in <code className="font-mono text-app-secondary">.klose/projects/</code>.
-                            </p>
-                        </>
-                    )}
-                </div>
+                            </ul>
+                        </div>
+                        <p className="mt-4 max-w-[75ch] text-sm leading-relaxed text-app-secondary">
+                            Exporting writes <code className="font-mono">README.md</code> (notes, status, feedback) and one{' '}
+                            <code className="font-mono">.tsx</code> per sketch into the file's folder. The canvas itself stays in{' '}
+                            <code className="font-mono">.klose/projects/</code>.
+                        </p>
+                    </>
+                )}
             </div>
 
-            {/* Delete confirmation */}
             {pendingDelete && (
-                <div
-                    className="fixed inset-0 z-[100] flex items-center justify-center bg-ceko-bg/80 p-4 backdrop-blur-sm animate-in fade-in duration-200"
-                    role="alertdialog"
-                    aria-modal="true"
-                    aria-labelledby="delete-file-title"
-                    aria-describedby="delete-file-desc"
-                    onKeyDown={(e) => { if (e.key === 'Escape' && !isDeleting) setPendingDelete(null); }}
-                >
-                    <div className="w-full max-w-md rounded-2xl border border-app-border bg-app-surface-elevated p-6 shadow-2xl animate-in zoom-in-95 duration-200">
-                        <h2 id="delete-file-title" className="mb-2 text-lg font-bold text-app-primary">Delete "{pendingDelete.name}"?</h2>
-                        <div id="delete-file-desc" className="space-y-2 text-sm leading-relaxed text-app-secondary">
-                            <p>
-                                The canvas and its {(pendingDelete.nodes || []).length} sketch{(pendingDelete.nodes || []).length === 1 ? '' : 'es'} will be
-                                removed from <code className="font-mono text-xs">.klose/projects/</code>. This can't be undone from Klose.
-                            </p>
-                            {pendingDelete.repo && pendingDelete.repo.state !== 'canvas' && (
-                                <p className="rounded-lg border border-app-border bg-app-surface px-3 py-2 text-xs">
-                                    The copy saved in <code className="font-mono">{pendingDelete.repo.dir}/</code> stays in the repo.
-                                </p>
-                            )}
-                            {(pendingDelete.nodes || []).some((n) => n.builtFilePath) && (
-                                <p className="text-xs text-app-muted">Components already built into your source tree are not touched.</p>
-                            )}
-                        </div>
-                        <div className="mt-5 flex items-center gap-3">
-                            <Button type="button" variant="secondary" className="flex-1" onClick={() => setPendingDelete(null)} disabled={isDeleting} autoFocus>
-                                Cancel
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                className="flex-1"
-                                onClick={confirmDelete}
-                                isLoading={isDeleting}
-                                disabled={isDeleting}
-                            >
-                                Delete file
-                            </Button>
-                        </div>
+                <Dialog alert title={`Delete "${pendingDelete.name}"?`} onClose={() => !isDeleting && setPendingDelete(null)}>
+                    <div className="space-y-2 text-[15px] leading-snug text-app-secondary">
+                        <p>
+                            The canvas and its {(pendingDelete.nodes || []).length} sketch{(pendingDelete.nodes || []).length === 1 ? '' : 'es'} will be
+                            removed from <code className="font-mono text-sm">.klose/projects/</code>. This can't be undone from Klose.
+                        </p>
+                        {pendingDelete.repo && pendingDelete.repo.state !== 'canvas' && (
+                            <p>The copy exported to <code className="font-mono text-sm">{pendingDelete.repo.dir}/</code> stays in the repo.</p>
+                        )}
+                        {(pendingDelete.nodes || []).some((n) => n.builtFilePath) && <p>Components already built into your source tree are not touched.</p>}
                     </div>
-                </div>
+                    <div className="mt-5 flex justify-end gap-2.5">
+                        <button type="button" className="btn" onClick={() => setPendingDelete(null)} disabled={isDeleting} autoFocus>Cancel</button>
+                        <button type="button" className="btn btn-ink" onClick={confirmDelete} disabled={isDeleting}>
+                            {isDeleting && <Loader2 size={15} className="animate-spin" />} Delete file
+                        </button>
+                    </div>
+                </Dialog>
             )}
 
-            {/* Create Project Modal */}
             {showCreateModal && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ceko-bg/80 backdrop-blur-sm animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="create-project-title">
-                    <Card variant="default" className="w-full max-w-md p-6 scale-100 animate-in zoom-in-95 duration-200">
-                        <h2 id="create-project-title" className="text-xl font-bold mb-4 text-app-primary">New file</h2>
-                        <form onSubmit={handleCreateSubmit}>
-                            <div className="space-y-4">
-                                <Input
-                                    label="File name"
-                                    type="text"
-                                    value={createName}
-                                    onChange={(e) => setCreateName(e.target.value)}
-                                    placeholder="e.g. Billing page"
-                                    autoFocus
-                                />
-                                <div className="flex items-center gap-3 pt-2">
-                                    <Button
-                                        type="button"
-                                        variant="secondary"
-                                        className="flex-1"
-                                        onClick={() => setShowCreateModal(false)}
-                                    >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        type="submit"
-                                        variant="primary"
-                                        className="flex-1"
-                                        disabled={isCreating || !createName.trim()}
-                                        isLoading={isCreating}
-                                    >
-                                        Create file
-                                    </Button>
-                                </div>
-                            </div>
-                        </form>
-                    </Card>
-                </div>
+                <Dialog title="New file" onClose={() => setShowCreateModal(false)}>
+                    <form onSubmit={handleCreateSubmit}>
+                        <label className="block text-[15px] font-semibold">
+                            File name
+                            <input type="text" value={createName} onChange={(e) => setCreateName(e.target.value)} placeholder="Billing page" className="field mt-1.5 text-base font-normal" autoFocus />
+                        </label>
+                        <div className="mt-5 flex justify-end gap-2.5">
+                            <button type="button" className="btn" onClick={() => setShowCreateModal(false)}>Cancel</button>
+                            <button type="submit" className="btn-primary" disabled={isCreating}>
+                                {isCreating && <Loader2 size={15} className="animate-spin" />} Create file
+                            </button>
+                        </div>
+                    </form>
+                </Dialog>
             )}
-        </div>
+        </main>
     );
 };
 

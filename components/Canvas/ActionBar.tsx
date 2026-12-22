@@ -1,0 +1,87 @@
+import React from 'react';
+import { Check, Copy, List, MessageSquarePlus, Paintbrush, Plus, Redo, Undo } from 'lucide-react';
+import { MOD } from './ShortcutsDialog';
+
+export type Tool = 'comment' | 'style' | null;
+
+interface ActionBarProps {
+  tool: Tool;
+  onComment: () => void;
+  onStyle: () => void;
+  /** Why Style can't be used right now, or null when it can. */
+  styleBlocked: string | null;
+  canComment: boolean;
+  onAdd: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  open: number;
+  fresh: number;
+  listOpen: boolean;
+  onToggleList: () => void;
+  onCopy: () => void;
+  copied: boolean;
+}
+
+const Divider = () => <span className="mx-1 h-7 w-[1.5px] flex-shrink-0 bg-app-border" aria-hidden="true" />;
+/** Words that make way for the icon on a narrow window. */
+const Word: React.FC<{ children: React.ReactNode }> = ({ children }) => <span className="@max-[1090px]:hidden">{children}</span>;
+
+/**
+ * The one bar of the canvas: the tools on the left, and on the right the
+ * comments and handing them to the agent, which is where the work ends.
+ */
+export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onUndo, onRedo, canUndo, canRedo, open, fresh, listOpen, onToggleList, onCopy, copied }) => (
+  <div role="toolbar" aria-label="Canvas tools" className="box flex max-w-full items-center gap-0.5 p-1.5">
+    <button type="button" className="btn-quiet @max-[1090px]:px-2" onClick={onAdd} aria-label="New sketch" title="Add a sketch (N)">
+      <Plus size={17} /> <Word>New</Word>
+    </button>
+    <button type="button" className="btn-quiet @max-[520px]:px-2" data-tool="comment" onClick={onComment} disabled={!canComment} aria-pressed={tool === 'comment'} title="Point at something and say what should change (C)">
+      <MessageSquarePlus size={17} /> <span className="@max-[520px]:sr-only">Comment</span>
+    </button>
+    <button
+      type="button"
+      className="btn-quiet @max-[1090px]:px-2"
+      data-tool="style"
+      onClick={onStyle}
+      disabled={!!styleBlocked}
+      aria-pressed={tool === 'style'}
+      aria-label="Style"
+      title={styleBlocked || 'Click an element to change its colours, spacing and type with your tokens (S)'}
+    >
+      <Paintbrush size={17} /> <Word>Style</Word>
+    </button>
+    <button type="button" className="btn-icon @max-[520px]:w-8" onClick={onUndo} disabled={!canUndo} aria-label={`Undo (${MOD} Z)`} title={`Undo (${MOD} Z)`}>
+      <Undo size={17} />
+    </button>
+    <button type="button" className="btn-icon @max-[520px]:w-8" onClick={onRedo} disabled={!canRedo} aria-label={`Redo (${MOD} ⇧ Z)`} title={`Redo (${MOD} ⇧ Z)`}>
+      <Redo size={17} />
+    </button>
+    <Divider />
+    <button
+      type="button"
+      className="btn-quiet @max-[1090px]:px-2"
+      onClick={onToggleList}
+      aria-expanded={listOpen}
+      aria-label={`${listOpen ? 'Hide' : 'Show'} comments, ${open} open`}
+      title={listOpen ? 'Hide the comment list' : 'Every comment on this canvas'}
+    >
+      <List size={17} />
+      <span className="tabular-nums">{open}<Word> comment{open === 1 ? '' : 's'}</Word></span>
+    </button>
+    <button
+      type="button"
+      className="btn-primary ml-1"
+      onClick={onCopy}
+      disabled={open === 0}
+      title={fresh ? 'Copy what the agent has not been given yet, ready to paste into it' : open ? 'The agent has these already; copy them once more' : 'Comments you add are copied for the agent here'}
+    >
+      {copied ? <Check size={16} /> : <Copy size={16} />}
+      <span aria-live="polite">
+        {copied ? 'Copied' : open === 0 ? 'Copy' : fresh ? `Copy ${fresh} new` : `Copy ${open} again`}
+        <span className={copied ? 'hidden' : '@max-[520px]:sr-only'}> for agent</span>
+      </span>
+    </button>
+  </div>
+);

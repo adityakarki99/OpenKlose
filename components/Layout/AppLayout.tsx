@@ -4,9 +4,9 @@ import Navbar from './Navbar';
 
 const AppLayout: React.FC = () => {
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-app-bg text-app-primary font-sans">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-app-bg text-app-primary">
       <Navbar />
-      <div className="flex-1 overflow-hidden">
+      <div className="min-h-0 flex-1">
         <Outlet />
       </div>
     </div>

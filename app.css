@@ -10,12 +10,32 @@
 @source not "./docs";
 @source not "./preview";
 
+@font-face {
+  font-family: "Gabarito";
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./assets/fonts/gabarito-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Gabarito";
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./assets/fonts/gabarito-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Only for what a person would copy, type or find in a file. */
+@font-face {
+  font-family: "Red Hat Mono";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("./assets/fonts/red-hat-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+2191, U+2193, U+2212;
+}
+
 @theme {
-  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-logo: "Space Grotesk", Inter, ui-sans-serif, system-ui, sans-serif;
-  --color-ceko-bg: rgb(var(--ceko-bg));
-  --color-ceko-surface: rgb(var(--ceko-surface));
-  --color-ceko-accent: rgb(var(--app-accent));
+  --font-sans: Gabarito, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-app-bg: rgb(var(--app-bg));
   --color-app-surface: rgb(var(--app-surface));
   --color-app-surface-soft: rgb(var(--app-surface-soft));
@@ -27,11 +47,189 @@
   --color-app-secondary: rgb(var(--app-text-secondary));
   --color-app-muted: rgb(var(--app-text-muted));
   --color-app-subtle: rgb(var(--app-text-subtle));
-  --color-app-accent: rgb(var(--app-accent));
+  --color-app-action: rgb(var(--app-action));
+  --color-app-action-hover: rgb(var(--app-action-hover));
+  --color-app-action-press: rgb(var(--app-action-press));
+  --color-app-on-action: rgb(var(--app-on-action));
+  --color-app-point: rgb(var(--app-point));
+  --color-app-point-line: rgb(var(--app-point-line));
+  --color-app-built: rgb(var(--app-built));
+  --color-app-frame: rgb(var(--app-frame));
   --color-app-grid: rgb(var(--app-grid-dot));
-  --color-app-canvas-empty: rgb(var(--app-canvas-empty));
-  --animate-spin-slow: spin 120s linear infinite;
-  --animate-pulse-slow: pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-float: float 6s ease-in-out infinite;
-  --animate-glow: glow 2s ease-in-out infinite;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer components {
+  /* The controls every screen shares. Colour changes on hover and press; nothing moves. */
+  .btn,
+  .btn-primary,
+  .btn-quiet,
+  .btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4375rem;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 1.5px solid transparent;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+  }
+  .btn {
+    border-color: rgb(var(--app-border-strong));
+    background: rgb(var(--app-surface-elevated));
+    color: rgb(var(--app-text-primary));
+  }
+  .btn-primary {
+    border-color: rgb(var(--app-on-action));
+    background: rgb(var(--app-action));
+    color: rgb(var(--app-on-action));
+    font-weight: 700;
+  }
+  .btn-quiet,
+  .btn-icon {
+    color: rgb(var(--app-text-secondary));
+    font-weight: 500;
+  }
+  .btn-icon {
+    width: 2.25rem;
+    padding: 0;
+  }
+  .btn:hover:not(:disabled),
+  .btn-quiet:hover:not(:disabled),
+  .btn-icon:hover:not(:disabled) {
+    background: rgb(var(--app-surface-soft));
+    color: rgb(var(--app-text-primary));
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: rgb(var(--app-action-hover));
+  }
+  .btn-primary:active:not(:disabled) {
+    background: rgb(var(--app-action-press));
+  }
+  /* A tool that is switched on. */
+  .btn-quiet[aria-pressed="true"],
+  .btn-icon[aria-pressed="true"],
+  .btn-quiet[aria-pressed="true"]:hover:not(:disabled),
+  .btn-icon[aria-pressed="true"]:hover:not(:disabled) {
+    background: rgb(var(--app-text-primary));
+    color: rgb(var(--app-surface-elevated));
+  }
+  .btn:disabled,
+  .btn-primary:disabled,
+  .btn-quiet:disabled,
+  .btn-icon:disabled {
+    cursor: not-allowed;
+    border-color: transparent;
+    background: transparent;
+    color: rgb(var(--app-text-muted) / 0.62);
+  }
+  .btn:disabled,
+  .btn-primary:disabled {
+    border-color: rgb(var(--app-border));
+  }
+
+  /* A step that can't be taken back. Yellow would invite it; red points at pieces. */
+  .btn-ink {
+    border-color: rgb(var(--app-text-primary));
+    background: rgb(var(--app-text-primary));
+    color: rgb(var(--app-surface-elevated));
+  }
+  .btn-ink:hover:not(:disabled) {
+    background: rgb(var(--app-text-secondary));
+    color: rgb(var(--app-surface-elevated));
+  }
+  .btn-lg {
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    font-size: 1rem;
+  }
+  /* One of several filters; ink when it is on. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.875rem;
+    padding: 0 0.625rem;
+    border: 1.5px solid rgb(var(--app-frame));
+    border-radius: 0.5rem;
+    background: rgb(var(--app-surface-elevated));
+    color: rgb(var(--app-text-secondary));
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+  }
+  .chip:hover {
+    background: rgb(var(--app-surface-soft));
+    color: rgb(var(--app-text-primary));
+  }
+  .chip[aria-pressed="true"] {
+    border-color: rgb(var(--app-text-primary));
+    background: rgb(var(--app-text-primary));
+    color: rgb(var(--app-surface-elevated));
+  }
+
+  /* A panel lying on the page: white, one ink edge, no shadow. */
+  .box {
+    border: 1.5px solid rgb(var(--app-border-strong));
+    border-radius: 0.75rem;
+    background: rgb(var(--app-surface-elevated));
+  }
+  .field {
+    width: 100%;
+    border: 1.5px solid rgb(var(--app-border-strong));
+    border-radius: 0.5rem;
+    background: rgb(var(--app-surface));
+    padding: 0.5rem 0.6875rem;
+    color: rgb(var(--app-text-primary));
+    line-height: 1.45;
+  }
+  .field::placeholder {
+    color: rgb(var(--app-text-muted));
+  }
+  .field:focus {
+    outline: 3px solid rgb(var(--app-text-primary));
+    outline-offset: 1px;
+  }
+
+  /* The element being pointed at, named. */
+  .point-tag {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    border-radius: 0.25rem;
+    background: rgb(var(--app-point));
+    padding: 0.25rem 0.4375rem;
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .slip-in {
+    animation: slip-in 180ms var(--ease-out);
+  }
+  @keyframes slip-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* The home page's red line runs from the button to its comment, once. */
+  .line-draw {
+    transform-origin: top;
+    animation: line-draw 600ms var(--ease-out) 350ms backwards;
+  }
+  @keyframes line-draw {
+    from {
+      transform: scaleY(0);
+    }
+  }
 }

@@ -4,6 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Comment, ComponentNode, DragState, Project, ResizeState, ProjectContext, SelectedElementInfo } from '../types';
 import { classifySketches, getProject, lintNode, triageFeedback } from '../services/projectService';
 import { getServerInfo } from '../services/hubService';
+import { useFolderSession } from '../lib/folderSession';
 import { subscribeProjectChanges } from '../lib/changeSource';
 import {
   CANVAS_WIDTH,
@@ -15,21 +16,21 @@ import {
   MIN_NODE_HEIGHT,
   DEFAULT_PROJECT_CONTEXT,
 } from '../constants';
-import SketchNode from '../components/Canvas/SketchNode';
+import SketchNode, { canStyleSketch } from '../components/Canvas/SketchNode';
+import { ActionBar, Tool } from '../components/Canvas/ActionBar';
+import type { SlipView } from '../components/Canvas/Slip';
 import ZoomControl from '../components/Canvas/ZoomControl';
 import { Minimap } from '../components/Canvas/Minimap';
 import { Toast, ToastMessage } from '../components/Canvas/Toast';
 import { ShortcutsDialog } from '../components/Canvas/ShortcutsDialog';
-import VerticalNavigationBar from '../components/Canvas/VerticalNavigationBar';
 import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
-import { FeedbackTray, trayStartsOpen, TRAY_INSET, TRAY_OPEN_WIDTH, TrayScope } from '../components/Sidebar/FeedbackTray';
+import { CommentList, LIST_WIDTH } from '../components/Sidebar/CommentList';
 import { ProjectContextPanel } from '../components/Sidebar/ProjectContextPanel';
 import { Check, Copy, Loader2, X } from 'lucide-react';
 import { clamp, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
-import { targetedNodeId, targetingReason } from '../lib/targeting.js';
 import { boundsOf, CANVAS_MARGIN, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
-import { markSent, triageSummaryLine } from '../lib/feedback.js';
+import { buildFeedbackText, commentsToSend, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
 import { settleApproval } from '../server/storeCore.js';
 import { useHistory } from '../hooks/useHistory';
@@ -52,19 +53,19 @@ const FRAME_LIMITS = {
   grid: GRID_SIZE,
 };
 
-const TRAY_STORAGE_KEY = 'klose.feedbackTray';
+const LIST_STORAGE_KEY = 'klose.commentList';
 
-/** What floats over the canvas's left edge (the tool rail, then a selected sketch's size controls), above a sketch (its toolbar) and at the bottom (zoom). */
-const RAIL_CLEARANCE = 160;
+/** What floats over the canvas: a selected sketch's size controls on its left and toolbar above it, and the action bar at the bottom. */
+const SIZE_PANEL_CLEARANCE = 72;
 const TOOLBAR_CLEARANCE = 56;
-const ZOOM_CLEARANCE = 60;
+const BAR_CLEARANCE = 84;
 
-/** Whether the feedback tray was left open. Remembered per browser, not per project. */
-function readTrayOpen(): boolean {
+/** Whether the comment list was left open. Closed until someone asks for it: comments are read where they are. */
+function readListOpen(): boolean {
   try {
-    return trayStartsOpen(window.localStorage.getItem(TRAY_STORAGE_KEY));
+    return window.innerWidth >= 1100 && window.localStorage.getItem(LIST_STORAGE_KEY) === 'open';
   } catch {
-    return trayStartsOpen(null);
+    return false;
   }
 }
 
@@ -81,6 +82,7 @@ function toSaveData(project: Project): PersistenceData {
 const CanvasPage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
+  const session = useFolderSession();
 
   // --- Loading State ---
   const [pageLoading, setPageLoading] = useState(true);
@@ -130,37 +132,28 @@ const CanvasPage: React.FC = () => {
   const [projectContext, setProjectContext] = useState<ProjectContext>(DEFAULT_PROJECT_CONTEXT);
   const [isContextPopUpOpen, setIsContextPopUpOpen] = useState(false);
 
-  // Element targeting: clicking an element in a live preview captures it as the
-  // target for the next comment. Two things turn it on — the toolbar's Comment button
-  // (`inspectingNodeId`), and simply focusing the comment composer
-  // (`composerNodeId`), so the common case needs no mode switch at all.
-  const [inspectingNodeId, setInspectingNodeId] = useState<string | null>(null);
-  // The sketch being restyled, and where the tray makes room for its Style panel.
-  const [stylingNodeId, setStylingNodeId] = useState<string | null>(null);
-  const [styleDock, setStyleDock] = useState<HTMLElement | null>(null);
-  const [composerNodeId, setComposerNodeId] = useState<string | null>(null);
-  const [pendingElement, setPendingElement] = useState<SelectedElementInfo | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
-
-  // The feedback tray on the right, and the comment highlighted from a pin or
-  // from the tray. With the tray collapsed, the highlighted comment opens as a
-  // popup next to its pin instead.
-  const [trayOpen, setTrayOpenState] = useState<boolean>(readTrayOpen);
-  const [trayScope, setTrayScope] = useState<TrayScope>('sketch');
+  // The tool that is on. It stays on until it is switched off, so one comment
+  // after another needs no trip back to the bar.
+  const [tool, setTool] = useState<Tool>(null);
+  // The comment being written: on which sketch, and about which element of it.
+  const [composingId, setComposingId] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ nodeId: string; element: SelectedElementInfo } | null>(null);
+  // One draft per sketch, so looking at another one doesn't cost what was typed.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The comment being read, opened from its pin or from the list.
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
-  // The tray floats over the canvas, so the canvas and file bar keep the full
-  // width; fitting, new sketches and toasts steer clear of it.
-  const trayClearance = trayOpen ? TRAY_OPEN_WIDTH + TRAY_INSET * 2 : 0;
+  const [copied, setCopied] = useState(false);
 
-  const setTrayOpen = (open: boolean) => {
-    setTrayOpenState(open);
-    // A comment highlighted in the tray shouldn't pop up on the canvas the
-    // moment the tray is collapsed.
-    if (!open) setActiveComment(null);
+  // The comment list lies over the canvas's right side; fitting, new sketches
+  // and the action bar steer clear of it.
+  const [listOpen, setListOpenState] = useState<boolean>(readListOpen);
+  const listClearance = listOpen ? LIST_WIDTH : 0;
+  const setListOpen = (open: boolean) => {
+    setListOpenState(open);
     try {
-      window.localStorage.setItem(TRAY_STORAGE_KEY, open ? 'open' : 'collapsed');
+      window.localStorage.setItem(LIST_STORAGE_KEY, open ? 'open' : 'closed');
     } catch {
-      // Storage can be unavailable (private mode); the tray still works.
+      // Storage can be unavailable (private mode); the list still works.
     }
   };
 
@@ -246,21 +239,15 @@ const CanvasPage: React.FC = () => {
   const [canvasDrag, setCanvasDrag] = useState<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
+  const styleBlocked = (selectedNode ? canStyleSketch(selectedNode) : nodes.some(canStyleSketch))
+    ? null
+    : selectedNode
+      ? "Only a sketch's own code can be styled here, and this one isn't drawn from it"
+      : 'No sketch on this canvas has code to style yet';
   // While any gesture runs, previews stop taking pointer events: an iframe that
   // still accepts them swallows every move once the cursor crosses it, which is
   // what used to make a resize stall mid-drag over a preview.
   const isGesturing = dragState.isDragging || resizeState.isResizing || canvasDrag.active;
-
-  const targetingNodeId = targetedNodeId({
-    pinnedNodeId: inspectingNodeId,
-    composerNodeId,
-    selectedNodeId,
-  });
-  const targetingWhy = targetingReason({
-    pinnedNodeId: inspectingNodeId,
-    composerNodeId,
-    selectedNodeId,
-  });
 
   // --- Load Project on Mount ---
   useEffect(() => {
@@ -392,36 +379,30 @@ const CanvasPage: React.FC = () => {
     handleResizeNode(id, { width, height });
   };
 
-  const handleInspectElement = (info: SelectedElementInfo) => {
-    setPendingElement(info);
-    // The toolbar's Comment button is a one-shot pick; composer focus keeps targeting live.
-    setInspectingNodeId(null);
-    // The composer lives in the tray, so the tray has to be open to type in it.
-    setTrayOpen(true);
-    // Clicking inside the preview moved focus into its iframe. Hand it back to
-    // the composer so the comment can be typed straight away — this is what
-    // makes "pick an element" end where the writing happens.
-    window.requestAnimationFrame(() => composerRef.current?.focus());
+  /** An element was clicked with a tool on: that is what the slip is about now. */
+  const handlePick = (nodeId: string, element: SelectedElementInfo | null) => {
+    setSelectedNodeId(nodeId);
+    setActiveComment(null);
+    if (!element) return;
+    setPicked({ nodeId, element });
+    setComposingId(nodeId);
   };
 
-  /** The toolbar's Comment button: pick an element, then write about it. Pressed again, it stops. */
-  const handleStartComment = (id: string) => {
-    if (inspectingNodeId === id) {
-      setInspectingNodeId(null);
-      return;
-    }
-    setStylingNodeId(null);
-    setSelectedNodeId(id);
-    setInspectingNodeId(id);
-    setTrayOpen(true);
+  const handleTool = (next: Tool) => {
+    setTool(next);
+    setPicked(null);
+    setActiveComment(null);
+    setComposingId(next === 'comment' ? selectedNodeId : null);
   };
+  const handleCommentTool = () => handleTool(tool === 'comment' ? null : 'comment');
+  const handleStyleTool = () => handleTool(tool === 'style' ? null : 'style');
 
-  /** The toolbar's Style button: restyle an element with the repo's tokens. */
-  const handleToggleStyle = (id: string) => {
-    const on = stylingNodeId !== id;
-    setInspectingNodeId(null);
-    setPendingElement(null);
-    setStylingNodeId(on ? id : null);
+  /** Closes the slip. The comment tool stays on; Style has nothing left to do without its panel. */
+  const handleCloseSlip = () => {
+    if (tool === 'style') setTool(null);
+    setActiveComment(null);
+    setComposingId(null);
+    setPicked(null);
   };
 
   const handleAddComment = (nodeId: string, text: string, element: SelectedElementInfo | null) => {
@@ -434,8 +415,9 @@ const CanvasPage: React.FC = () => {
     setNodes((prev) =>
       prev.map((n) => (n.id === nodeId ? { ...n, comments: [...(n.comments || []), comment], updatedAt: Date.now() } : n))
     );
-    if (element) setPendingElement(null);
-    setActiveComment({ nodeId, commentId: comment.id });
+    setDrafts((prev) => ({ ...prev, [nodeId]: '' }));
+    setPicked(null);
+    setComposingId(null);
   };
 
   const handleDeleteComment = (nodeId: string, commentId: string) => {
@@ -465,21 +447,26 @@ const CanvasPage: React.FC = () => {
     setActiveComment((prev) => (prev?.commentId === commentId ? null : prev));
   };
 
-  /** A pin was clicked: show its comment in the tray, or next to the pin if the tray is collapsed. */
+  /** A pin was clicked: open its comment beside it, or close it again. */
   const handlePinClick = (nodeId: string, commentId: string) => {
-    const comment = nodes.find((n) => n.id === nodeId)?.comments?.find((c) => c.id === commentId);
-    // A comment on the whole sketch has no element to put a popup next to.
-    if (!trayOpen && comment && !comment.element) setTrayOpen(true);
-    setActiveComment((prev) => (prev?.commentId === commentId && !trayOpen ? null : { nodeId, commentId }));
+    if (tool === 'style') setTool(null);
+    setSelectedNodeId(nodeId);
+    setPicked(null);
+    setComposingId(null);
+    setActiveComment((prev) => (prev?.commentId === commentId ? null : { nodeId, commentId }));
   };
 
-  // Reset targeting/pending-element state whenever the selected sketch changes.
+  // What a slip shows belongs to one sketch. With the comment tool on, selecting
+  // another opens a comment on that one.
   useEffect(() => {
-    setInspectingNodeId(null);
-    setStylingNodeId(null);
-    setComposerNodeId(null);
-    setPendingElement(null);
-    setActiveComment((prev) => (prev && prev.nodeId === selectedNodeId ? prev : null));
+    const reading = activeComment?.nodeId === selectedNodeId;
+    if (!reading) setActiveComment(null);
+    setPicked((prev) => (prev?.nodeId === selectedNodeId ? prev : null));
+    setComposingId(tool === 'comment' && !reading ? selectedNodeId : null);
+    // Styling needs a sketch drawn from its own code.
+    const node = nodesRef.current.find((n) => n.id === selectedNodeId);
+    if (tool === 'style' && node && !canStyleSketch(node)) setTool(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNodeId]);
 
   /** Deletes at once, with Undo in a toast rather than a confirm dialog in the way. */
@@ -500,7 +487,6 @@ const CanvasPage: React.FC = () => {
     });
   };
 
-  /** Resolve a comment by hand, or reopen one (it then counts as new, so the next copy sends it again). */
   // --- Jev: classification, triage, token check ---
   // The server writes its answers into the project file; they are also applied
   // here straight away (without a history entry), so a sketch with unsaved
@@ -553,6 +539,7 @@ const CanvasPage: React.FC = () => {
 
   const handleLint = (nodeId: string) => lintNode(projectId!, nodeId, jevAvailable);
 
+  /** Resolve a comment by hand, or reopen one (it then counts as new, so the next copy sends it again). */
   const handleSetResolved = (nodeId: string, commentId: string, resolved: boolean) => {
     setNodes((prev) =>
       prev.map((n) => {
@@ -569,12 +556,27 @@ const CanvasPage: React.FC = () => {
     if (resolved) setActiveComment((prev) => (prev?.commentId === commentId ? null : prev));
   };
 
-  const handleMarkSent = (ids: Set<string>) => {
-    if (ids.size === 0) return;
+  /** Puts comments on the clipboard as text for the agent, and marks them sent. */
+  const copyComments = async (from: ComponentNode[], ids: Set<string>): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(buildFeedbackText({ projectId: projectId!, projectName, nodes: from, only: ids }));
+    } catch {
+      showToast({ message: "Couldn't copy: the browser blocked the clipboard.", tone: 'error' });
+      return false;
+    }
     setNodes((prev) => {
       const next = markSent(prev, ids);
       return next.every((n, i) => n === prev[i]) ? prev : next;
     });
+    return true;
+  };
+  /** What the agent hasn't been given yet, or everything open once it has it all. */
+  const copyForAgent = async (from: ComponentNode[]) => {
+    const { ids } = commentsToSend(from);
+    if (!(await copyComments(from, ids))) return false;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+    return true;
   };
 
   const handleDuplicateNode = (id: string) => {
@@ -599,9 +601,7 @@ const CanvasPage: React.FC = () => {
     setDesignSystemPrompt(prompt);
   };
 
-  const handleSaveProject = async () => {
-    await saveNow();
-  };
+  const handleSaveProject = () => saveNow();
 
   const handleNavigate = async (path: string) => {
     if (projectId && isDirty) {
@@ -609,8 +609,6 @@ const CanvasPage: React.FC = () => {
     }
     navigate(path);
   };
-
-  const handleBackToProjects = () => handleNavigate('/projects');
 
   const handleFlush = async () => {
     if (isDirty) await saveNow();
@@ -629,8 +627,14 @@ const CanvasPage: React.FC = () => {
         },
         true
       );
+      resettle();
     }
   };
+
+  // A slip is placed where the view has room, so it is placed again once a
+  // glide to somewhere else has ended.
+  const [settled, setSettled] = useState(0);
+  const resettle = () => window.setTimeout(() => setSettled((n) => n + 1), prefersReducedMotion() ? 0 : 450);
 
   // --- Viewport: zoom, fit, minimap ---
   // A zoom change resizes the scroll content, so the scroll position that goes
@@ -679,9 +683,17 @@ const CanvasPage: React.FC = () => {
   const viewCenter = () => ({ x: (canvasRef.current?.clientWidth || 0) / 2, y: (canvasRef.current?.clientHeight || 0) / 2 });
   const zoomBy = (direction: 1 | -1) => applyView(zoomAround(currentView(), stepZoom(zoomRef.current, direction), viewCenter(), CANVAS_MARGIN));
   const resetZoom = () => applyView(zoomAround(currentView(), 1, viewCenter(), CANVAS_MARGIN));
+  const slipViewFor = (node: ComponentNode): SlipView => ({
+    key: `${listOpen} ${viewRect.width * zoom} ${viewRect.height * zoom} ${settled}`,
+    free: () => {
+      const view = currentView();
+      const free = freeArea(viewportSize(), { left: 12, top: 12, right: listClearance + 12, bottom: BAR_CLEARANCE });
+      return { ...free, x: free.x + view.scrollLeft - node.x * zoomRef.current, y: free.y + view.scrollTop - node.y * zoomRef.current };
+    },
+  });
   const viewportSize = () => ({ width: canvasRef.current?.clientWidth || 0, height: canvasRef.current?.clientHeight || 0 });
-  // Fitting means in view, not behind the rail, the tray or the zoom control.
-  const insets = { left: RAIL_CLEARANCE, top: TOOLBAR_CLEARANCE, right: trayClearance, bottom: ZOOM_CLEARANCE };
+  // Fitting means in view, not behind the comment list or the bar.
+  const insets = { left: window.innerWidth < 640 ? 0 : SIZE_PANEL_CLEARANCE, top: TOOLBAR_CLEARANCE, right: listClearance, bottom: BAR_CLEARANCE };
   const fitAll = (smooth = true) => {
     const bounds = boundsOf(nodesRef.current);
     if (bounds) applyView(fitView(bounds, viewportSize(), { padding: 24, insets, margin: CANVAS_MARGIN }), smooth);
@@ -731,7 +743,7 @@ const CanvasPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageLoading]);
 
-  // The canvas's size changes with the window, the tray, and once more when the
+  // The canvas's size changes with the window, and once more when the
   // web fonts land after first paint, so it is observed, not read once.
   useEffect(() => {
     const el = canvasRef.current;
@@ -961,8 +973,9 @@ const CanvasPage: React.FC = () => {
       // Escape closes the innermost thing first: a panel or popup, then a mode, then the selection.
       if (isContextPopUpOpen) setIsContextPopUpOpen(false);
       else if (activeComment) setActiveComment(null);
-      else if (stylingNodeId) setStylingNodeId(null);
-      else if (inspectingNodeId) setInspectingNodeId(null);
+      else if (picked) setPicked(null);
+      else if (composingId) setComposingId(null);
+      else if (tool) setTool(null);
       else setSelectedNodeId(null);
       return;
     }
@@ -1016,16 +1029,20 @@ const CanvasPage: React.FC = () => {
       handleAddSketch();
       return;
     }
+    if (key === 'c' && !e.shiftKey) {
+      e.preventDefault();
+      if (nodes.length) handleCommentTool();
+      return;
+    }
+    if (key === 's' && !e.shiftKey) {
+      e.preventDefault();
+      if (tool === 'style' || !styleBlocked) handleStyleTool();
+      return;
+    }
     if (!selectedNodeId) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       handleDeleteNode(selectedNodeId);
-    } else if (key === 'c' && !e.shiftKey) {
-      e.preventDefault();
-      handleStartComment(selectedNodeId);
-    } else if (key === 's' && !e.shiftKey) {
-      e.preventDefault();
-      handleToggleStyle(selectedNodeId);
     } else if (e.key.startsWith('Arrow')) {
       e.preventDefault();
       const step = e.shiftKey ? GRID_SIZE * 10 : GRID_SIZE;
@@ -1041,11 +1058,19 @@ const CanvasPage: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // With a tool on and nothing picked yet, say what to do next.
+  const pickHint =
+    !tool || composingId || activeComment || isGesturing || (tool === 'style' && selectedNodeId)
+      ? null
+      : tool === 'comment'
+        ? 'Click what should change, in any sketch'
+        : 'Click an element to change its look';
+
   // --- Loading / Error States ---
   if (pageLoading) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-app-bg">
-        <Loader2 size={32} className="animate-spin text-blue-500" />
+        <Loader2 size={32} className="animate-spin text-app-primary" aria-label="Opening the file" />
       </div>
     );
   }
@@ -1054,21 +1079,21 @@ const CanvasPage: React.FC = () => {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-app-bg">
         <div className="max-w-md space-y-1 px-6 text-center">
-          <h1 className="text-lg font-semibold text-app-primary">This file didn't open</h1>
-          <p role="alert" className="text-sm leading-relaxed text-app-secondary">{loadError}</p>
+          <h1 className="text-2xl font-bold text-app-primary">This file didn't open</h1>
+          <p role="alert" className="text-base leading-snug text-app-secondary">{loadError}</p>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="h-10 rounded-lg bg-blue-600 px-4 text-[13px] font-semibold text-white hover:bg-blue-500"
+            className="btn-primary"
           >
             Try again
           </button>
           <button
             type="button"
             onClick={() => navigate('/projects')}
-            className="h-10 rounded-lg border border-app-border px-4 text-[13px] font-medium text-app-secondary hover:bg-app-surface-muted/10 hover:text-app-primary"
+            className="btn"
           >
             All files
           </button>
@@ -1078,8 +1103,7 @@ const CanvasPage: React.FC = () => {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-app-bg text-app-primary font-sans selection:bg-blue-500/30">
-      <OnlineStatus pending={isDirty || isSaving} />
+    <div className="relative h-screen w-screen overflow-hidden bg-app-bg text-app-primary">
       <div className="absolute inset-0 overflow-hidden flex flex-col">
         {projectId && (
           <FileBar
@@ -1088,42 +1112,30 @@ const CanvasPage: React.FC = () => {
             refreshKey={filesRefreshKey}
             onFlush={handleFlush}
             onNavigate={handleNavigate}
-            style={{ right: 0 }}
-          />
-        )}
-
-        <div className="absolute left-6 z-30 pointer-events-auto" style={{ top: FILE_BAR_HEIGHT + 24 }}>
-          <VerticalNavigationBar
-            onBack={handleBackToProjects}
-            onUndo={undo}
-            onRedo={redo}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onAdd={handleAddSketch}
-            onSave={handleSaveProject}
-            onToggleContext={() => setIsContextPopUpOpen((v) => !v)}
-            onShowShortcuts={() => setShowShortcuts(true)}
-            isSaving={isSaving}
-            saveStatus={saveStatus}
-            isDirty={isDirty}
             nodes={nodes}
             onSelectNode={handleSelectFromList}
-            projectName={projectName}
-          />
-        </div>
+            saveStatus={saveStatus}
+            isDirty={isDirty}
+            onSave={handleSaveProject}
+            onOpenContext={() => setIsContextPopUpOpen(true)}
+            onShowShortcuts={() => setShowShortcuts(true)}
+          >
+            {session?.kind === 'share' && <OnlineStatus pending={isDirty || isSaving} />}
+          </FileBar>
+        )}
 
         {isContextPopUpOpen && (
           <div
             role="dialog"
             aria-label="Project context"
-            className="absolute z-[100] flex h-fit max-h-[80vh] w-[min(400px,calc(100vw-120px))] flex-col overflow-hidden rounded-2xl border border-app-border bg-app-surface-elevated shadow-2xl animate-in fade-in slide-in-from-left-4 duration-300"
-            style={{ top: FILE_BAR_HEIGHT + 24, left: 104 }}
+            className="box slip-in absolute right-2.5 z-50 flex h-fit max-h-[calc(100vh-80px)] w-[min(420px,calc(100vw-20px))] flex-col overflow-hidden"
+            style={{ top: FILE_BAR_HEIGHT + 8 }}
           >
-            <div className="flex items-center justify-between border-b border-app-border bg-app-surface-soft/60 px-4 py-3">
-              <h2 className="text-[13px] font-semibold text-app-primary">Project context</h2>
+            <div className="flex items-center justify-between px-4 pt-3">
+              <h2 className="text-lg font-bold text-app-primary">Project context</h2>
               <button
                 onClick={() => setIsContextPopUpOpen(false)}
-                className="rounded-lg p-1 text-app-subtle transition-colors hover:bg-app-surface-muted/10 hover:text-app-primary"
+                className="btn-icon"
                 aria-label="Close project context"
               >
                 <X size={16} />
@@ -1140,7 +1152,7 @@ const CanvasPage: React.FC = () => {
 
         <div
           ref={canvasRef}
-          className={`absolute bottom-0 left-0 overflow-auto canvas-scroll ${canvasDrag.active ? 'cursor-grabbing' : 'cursor-default'} ${isGesturing ? 'select-none' : ''}`}
+          className={`absolute bottom-0 left-0 isolate overflow-auto ${canvasDrag.active ? 'cursor-grabbing' : 'cursor-default'} ${isGesturing ? 'select-none' : ''}`}
           style={{ top: FILE_BAR_HEIGHT, right: 0 }}
           onPointerDown={handleCanvasPointerDown}
           onScroll={updateViewRect}
@@ -1164,9 +1176,9 @@ const CanvasPage: React.FC = () => {
                   // The dots run on through the margin, in step with the grid.
                   left: -Math.ceil(CANVAS_MARGIN.left / zoom / GRID_SIZE) * GRID_SIZE,
                   top: -Math.ceil(CANVAS_MARGIN.top / zoom / GRID_SIZE) * GRID_SIZE,
-                  backgroundImage: 'radial-gradient(rgb(var(--app-grid-dot) / 0.42) 0.75px, transparent 0.75px)',
+                  backgroundImage: `radial-gradient(rgb(var(--app-grid-dot)) ${0.9 / Math.max(zoom, 0.6)}px, transparent ${1.1 / Math.max(zoom, 0.6)}px)`,
                   backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
-                  opacity: 0.4,
+                  opacity: zoom < 0.4 ? 0 : 0.55,
                 }}
               />
               {nodes.length === 0 && (
@@ -1174,35 +1186,35 @@ const CanvasPage: React.FC = () => {
                   className="pointer-events-none absolute z-20 flex items-center justify-center"
                   style={{ left: viewRect.x, top: viewRect.y, width: viewRect.width || '100%', height: viewRect.height || '100%' }}
                 >
-                  <div className="pointer-events-auto mx-4 w-full max-w-md space-y-4 rounded-2xl border border-app-border bg-app-canvas-empty/90 p-6 shadow-2xl backdrop-blur-xl" style={{ transform: `scale(${1 / zoom})` }}>
+                  <div className="box pointer-events-auto mx-4 w-full max-w-md space-y-4 p-6" style={{ transform: `scale(${1 / zoom})` }}>
                     <div className="space-y-2">
-                      <h2 className="text-lg font-semibold text-app-primary">Ask your agent for a sketch.</h2>
-                      <p className="text-sm leading-relaxed text-app-secondary">
+                      <h2 className="text-2xl font-bold text-app-primary">Ask your agent for a sketch</h2>
+                      <p className="text-base leading-snug text-app-secondary">
                         Run this in Claude Code and describe the component you want. The agent reads your design system,
                         and its sketches appear here live as it writes them.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 rounded-xl border border-app-border bg-app-surface px-3 py-2">
-                      <code className="flex-1 font-mono text-sm text-app-primary">/klose</code>
+                    <div className="flex items-center gap-2 rounded-lg bg-app-surface-soft py-1.5 pl-3.5 pr-1.5">
+                      <code className="flex-1 font-mono text-base font-medium text-app-primary">/klose</code>
                       <button
                         type="button"
                         onClick={copyKloseCommand}
-                        className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-blue-300 hover:bg-blue-500/10"
+                        className="btn-primary"
                       >
-                        {commandCopied ? <Check size={13} /> : <Copy size={13} />}
+                        {commandCopied ? <Check size={15} /> : <Copy size={15} />}
                         {commandCopied ? 'Copied' : 'Copy'}
                       </button>
                     </div>
-                    <p className="flex items-center gap-2 text-xs text-app-muted">
+                    <p className="flex items-center gap-2 text-sm text-app-muted">
                       <span className="relative flex h-2 w-2" aria-hidden="true">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-app-primary opacity-60" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-app-primary" />
                       </span>
                       Listening for changes from the agent
                     </p>
-                    <div className="border-t border-app-border pt-3 text-xs text-app-muted">
+                    <div className="border-t-[1.5px] border-app-border pt-3 text-sm text-app-muted">
                       Or{' '}
-                      <button type="button" onClick={handleAddSketch} className="font-medium text-app-secondary underline underline-offset-2 hover:text-app-primary">
+                      <button type="button" onClick={handleAddSketch} className="rounded font-semibold text-app-primary underline underline-offset-2">
                         place an empty sketch
                       </button>{' '}
                       (N) and describe it yourself first.
@@ -1215,28 +1227,30 @@ const CanvasPage: React.FC = () => {
                   key={node.id}
                   node={node}
                   isSelected={selectedNodeId === node.id}
-                  isTargeting={targetingNodeId === node.id}
-                  targetingReason={targetingNodeId === node.id ? targetingWhy : null}
-                  onComment={handleStartComment}
-                  draftElement={selectedNodeId === node.id ? pendingElement : null}
-                  activeCommentId={activeComment?.nodeId === node.id ? activeComment.commentId : null}
-                  showThread={!trayOpen}
+                  tool={tool}
+                  composing={composingId === node.id}
+                  draftElement={picked?.nodeId === node.id ? picked.element : null}
+                  draft={drafts[node.id] || ''}
+                  onDraftChange={(id, text) => setDrafts((prev) => ({ ...prev, [id]: text }))}
+                  activeComment={(activeComment?.nodeId === node.id && node.comments?.find((c) => c.id === activeComment.commentId && !c.resolvedAt)) || null}
+                  slipView={slipViewFor(node)}
+                  onPick={handlePick}
+                  onAddComment={handleAddComment}
+                  onDetach={() => setPicked(null)}
+                  onCloseSlip={handleCloseSlip}
+                  onTool={handleTool}
                   onUpdate={handleUpdateNode}
-                  toolbarRoom={selectedNodeId === node.id ? (viewRect.x + viewRect.width - node.x) * zoom - trayClearance - 8 : undefined}
-                  styling={stylingNodeId === node.id}
-                  styleDock={styleDock}
-                  onToggleStyle={() => handleToggleStyle(node.id)}
-                  onStopStyle={() => setStylingNodeId((id) => (id === node.id ? null : id))}
+                  toolbarRoom={selectedNodeId === node.id ? (viewRect.x + viewRect.width - node.x) * zoom - listClearance - 8 : undefined}
                   onKeyboardSelect={setSelectedNodeId}
                   onStyleCode={handleStyleCode}
                   onResize={handleResizeNode}
                   onPinClick={handlePinClick}
-                  onOpenInTray={() => setTrayOpen(true)}
                   onDeleteComment={handleDeleteComment}
+                  onResolveComment={(nodeId, commentId) => handleSetResolved(nodeId, commentId, true)}
+                  onCopyComment={(from, commentId) => copyComments([from], new Set([commentId]))}
                   zoom={zoom}
                   isGesturing={isGesturing}
                   isResizing={resizeState.isResizing && resizeState.nodeId === node.id}
-                  onInspectElement={handleInspectElement}
                   onFitToContent={handleFitToContent}
                   agentBadge={agentBadges[node.id] || null}
                   jevAvailable={jevAvailable}
@@ -1253,9 +1267,12 @@ const CanvasPage: React.FC = () => {
                       suppressClickRef.current = false;
                       return;
                     }
-                    if (wasSelectedBeforeInteractionRef.current) {
-                      setSelectedNodeId(null);
-                    }
+                    if (!wasSelectedBeforeInteractionRef.current) return;
+                    // With the comment tool on, it asks for a comment on the whole sketch.
+                    if (tool === 'comment' && composingId !== id) {
+                      setActiveComment(null);
+                      setComposingId(id);
+                    } else setSelectedNodeId(null);
                   }}
                   onDelete={handleDeleteNode}
                   onDuplicate={handleDuplicateNode}
@@ -1267,12 +1284,14 @@ const CanvasPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="pointer-events-none absolute bottom-4 left-4 z-30 flex flex-col items-start gap-2">
-          <div className="pointer-events-auto">
-            <Minimap nodes={nodes} selectedNodeId={selectedNodeId} view={viewRect} onNavigate={navigateTo} />
-          </div>
-          <div className="pointer-events-auto">
+        {/* Everything at the bottom shares one row, and folds by the room it has, not by the window's. */}
+        <div className="@container pointer-events-none absolute bottom-4 left-4 z-20" style={{ right: `min(${listClearance + 16}px, 100vw - 32px)` }}>
+          <div className="absolute bottom-0 left-0 flex flex-col items-start gap-2 @max-[860px]:bottom-16">
+            <div className="pointer-events-auto @max-[860px]:hidden">
+              <Minimap nodes={nodes} selectedNodeId={selectedNodeId} view={viewRect} onNavigate={navigateTo} />
+            </div>
             <ZoomControl
+              className="pointer-events-auto"
               zoom={zoom}
               onZoomIn={() => zoomBy(1)}
               onZoomOut={() => zoomBy(-1)}
@@ -1281,42 +1300,60 @@ const CanvasPage: React.FC = () => {
               canFit={nodes.length > 0}
             />
           </div>
-        </div>
-
-        <div className="pointer-events-none absolute bottom-4 z-40 flex justify-center" style={{ left: 16, right: trayClearance + 16 }}>
-          <Toast toast={toast} onDismiss={dismissToast} />
+          <div className="relative flex flex-col items-center gap-2">
+            {/* On a narrow canvas the zoom control sits right above the bar: messages go above that. */}
+            {(toast || pickHint) && (
+              <div className="flex max-w-full justify-center @max-[860px]:mb-[52px]">
+                {toast ? (
+                  <Toast toast={toast} onDismiss={dismissToast} />
+                ) : (
+                  <p role="status" className="slip-in rounded-lg bg-app-primary px-3 py-1.5 text-[15px] font-medium text-app-surface-elevated">{pickHint}</p>
+                )}
+              </div>
+            )}
+            <div className="pointer-events-auto max-w-full">
+              <ActionBar
+                tool={tool}
+                onComment={handleCommentTool}
+                onStyle={handleStyleTool}
+                styleBlocked={tool === 'style' ? null : styleBlocked}
+                canComment={nodes.length > 0}
+                onAdd={handleAddSketch}
+                onUndo={undo}
+                onRedo={redo}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                open={countOpen(nodes)}
+                fresh={countNew(nodes)}
+                listOpen={listOpen}
+                onToggleList={() => setListOpen(!listOpen)}
+                onCopy={() => void copyForAgent(nodes)}
+                copied={copied}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      {projectId && (
-        <FeedbackTray
-          open={trayOpen}
-          onOpenChange={setTrayOpen}
-          scope={trayScope}
-          onScopeChange={setTrayScope}
+      {listOpen && (
+        <CommentList
+          top={FILE_BAR_HEIGHT}
           nodes={nodes}
-          selectedNode={selectedNode}
-          projectId={projectId}
-          projectName={projectName}
-          activeComment={activeComment}
+          selectedNodeId={selectedNodeId}
+          activeCommentId={activeComment?.commentId ?? null}
+          onClose={() => setListOpen(false)}
           onSelectComment={(nodeId, commentId) => {
             handleSelectFromList(nodeId);
+            setTool(null);
+            setComposingId(null);
+            setPicked(null);
             setActiveComment({ nodeId, commentId });
           }}
           onSelectNode={handleSelectFromList}
           onDeleteComment={handleDeleteComment}
           onSetResolved={handleSetResolved}
-          onMarkSent={handleMarkSent}
-          onAddComment={handleAddComment}
-          isTargeting={!!selectedNode && targetingNodeId === selectedNode.id}
-          pendingElement={pendingElement}
-          onClearPendingElement={() => setPendingElement(null)}
-          composerRef={composerRef}
-          onComposerFocusChange={(focused) => setComposerNodeId(focused && selectedNode ? selectedNode.id : null)}
-          jevAvailable={jevAvailable}
-          onTriage={handleTriage}
-          styling={!!selectedNodeId && stylingNodeId === selectedNodeId}
-          onStyleDock={setStyleDock}
+          onCopy={(node, commentId) => (commentId ? copyComments([node], new Set([commentId])) : copyForAgent([node]))}
+          onTriage={jevAvailable ? () => handleTriage() : undefined}
         />
       )}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}

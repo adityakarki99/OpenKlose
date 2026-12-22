@@ -64,17 +64,21 @@ import { capture } from './screenshot';
     highlight = document.createElement('div');
     highlight.setAttribute('data-klose-bridge', '');
     highlight.style.cssText =
-      'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #3b82f6;background:rgba(59,130,246,.12);border-radius:2px;display:none;';
+      'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #d6261c;background:rgba(214,38,28,.08);border-radius:2px;display:none;';
     document.documentElement.appendChild(highlight);
     return highlight;
   }
 
   const isOwn = (el: EventTarget | null) => !!(el as HTMLElement | null)?.closest?.('[data-klose-bridge]');
 
+  // The element just clicked: the canvas marks it from then on, so the hover outline stays off it.
+  let clicked: HTMLElement | null = null;
+
   document.addEventListener('mousemove', (event) => {
     if (!inspecting) return;
     const target = event.target as HTMLElement | null;
-    if (!target || isOwn(target) || target === document.documentElement) return;
+    if (!target || target === clicked || isOwn(target) || target === document.documentElement) return;
+    clicked = null;
     const rect = target.getBoundingClientRect();
     Object.assign(ensureHighlight().style, {
       left: `${rect.left}px`,
@@ -85,12 +89,19 @@ import { capture } from './screenshot';
     });
   }, true);
 
+  document.documentElement.addEventListener('mouseleave', () => {
+    if (highlight) highlight.style.display = 'none';
+    clicked = null;
+  });
+
   document.addEventListener('click', (event) => {
     if (!inspecting) return;
     event.preventDefault();
     event.stopPropagation();
     const target = event.target as HTMLElement | null;
     if (!target || isOwn(target) || target === document.documentElement) return;
+    clicked = target;
+    if (highlight) highlight.style.display = 'none';
     post({ type: 'elementSelected', info: elementInfo(target, root()), targets: styleTargets(target, root()) });
   }, true);
 

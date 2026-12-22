@@ -14,7 +14,7 @@ and let the agent build it into your repo — as a real file, on a real path.
   <img alt="Node >= 18" src="https://img.shields.io/badge/node-%3E%3D18-informational">
 </p>
 
-<img src="docs/images/hero.png" alt="Klose landing page — a sketch canvas that lives inside your coding agent" width="920">
+<img src="docs/images/hero.png" alt="The Klose home page: a sketch with one button marked in red and a comment about it" width="920">
 
 </div>
 
@@ -116,7 +116,7 @@ no API keys — everything is a local server and plain JSON files under `.klose/
 ## The loop: Sketch → Preview → Comment → Build
 
 <div align="center">
-<img src="docs/images/canvas.png" alt="The Klose canvas — sketches arranged on an infinite board, each with a status and comments" width="900">
+<img src="docs/images/canvas.png" alt="The Klose canvas: sketches side by side, with numbered comments and one bar of tools at the bottom" width="900">
 </div>
 
 | Step | What happens |
@@ -268,7 +268,7 @@ agent adds shows up within a second or two, and the browser remembers the folder
 one click. Close the tab when you are done: there is no process to stop and nothing to update. The
 skill still needs the `klose` CLI (the plugin or `npm install -D klose`, as above); `npx klose status`
 then reports that the hosted canvas has the repo open. What stays with the CLI, since a web page
-can't scan or run anything: the component index, Jev, the token check and "Save to repo"
+can't scan or run anything: the component index, Jev, the token check and "Export to repo"
 (`npx klose project export`). Firefox and Safari can't open a folder from a web page; there, run
 `npx klose serve --open` instead.
 
@@ -383,29 +383,29 @@ Run `/klose` in Claude Code (or `npx klose serve --open`). The home screen expla
 you create or open a project. Projects are just workspaces — one per feature, screen, or exploration.
 
 <div align="center">
-<img src="docs/images/projects.png" alt="The projects screen — a grid of local design workspaces" width="820">
+<img src="docs/images/projects.png" alt="The Files page: each canvas with its sketches, comments and whether it is exported to the repo" width="820">
 </div>
 
 ### 3. Ideate — and a sketch appears
 
 Tell the agent what you want ("a pricing card for our billing page"). It reads your design system,
 searches your existing components for something to reuse, asks a couple of focused questions, then
-writes a **live preview** onto the canvas. Every sketch carries a status — amber for **sketch** (an
-idea), green for **built** (a real file exists) — plus its description and any notes the agent should
+writes a **live preview** onto the canvas. Every sketch carries a status, **sketch** (an
+idea) or, in green, **built** (a real file exists) — plus its description and any notes the agent should
 keep in mind.
 
 ### 4. Leave feedback
 
-Select a sketch and write in the **feedback tray** on the right, or hit **Comment** in the toolbar
-above the sketch and click a specific button or heading in the preview to pin your feedback to it.
-Each comment is **New** until you hand it to the agent: run `/klose` and it reads open comments
-straight from the repo, or use **Copy new comments for agent** to paste them into the chat, which
-marks them **Sent**. When the agent addresses one it runs `klose resolve`, and the canvas badges the
+Press **Comment** in the bar at the bottom (or **C**), click the button or heading that is wrong, and
+say what should change in the box that opens beside it. Click a sketch's empty space to comment on
+the whole sketch. Each comment is **New** until you hand it to the agent: run `/klose` and it reads
+open comments straight from the repo, or press **Copy for agent** in the same bar and paste them into
+the chat, which marks them **Sent**. When the agent addresses one it runs `klose resolve`, and the canvas badges the
 sketch it changed, tells you what happened, and moves the comment to **Resolved** with the agent's
 note. Reopen it if the fix isn't right.
 
 <div align="center">
-<img src="docs/images/inspector.png" alt="A selected sketch with its toolbar and a numbered comment pin, and the feedback tray listing its comments" width="900">
+<img src="docs/images/inspector.png" alt="A button in a sketch marked in red, joined by a line to the box where its comment is written" width="900">
 </div>
 
 ### 5. Build it for real
@@ -476,19 +476,18 @@ More ways people use it:
 
 ### Change styles with your tokens
 
-Small visual changes don't need the agent. Select a sketch, press **Style** in its toolbar and click
-an element in the preview. The panel lists its background, text and border colours, corner radius,
+Small visual changes don't need the agent. Press **Style** in the bar at the bottom (or **S**) and
+click an element in a sketch. The panel lists its background, text and border colours, corner radius,
 shadow, type, padding, margin and gap, with hover and breakpoint variants on their own lines, and
 offers **your repo's tokens** for each. A choice shows at once, is saved in the sketch's code, and
-undoes like any other edit. The panel sits in the feedback tray's column, clear of the sketches; **S**
-opens and closes it. The path at the top of the panel moves to the elements around the one you
+undoes like any other edit. The path at the top of the panel moves to the elements around the one you
 clicked.
 
 No AI model is called. Klose changes a class only where the sketch's code writes it for that element.
 When it can't be sure, for example because a component draws the element or the class comes from a
 variable, it says so and offers to put the element in a comment for the agent. Colours are only ever
 your tokens; Tailwind's own steps are offered for spacing, and for radius, shadow and type where your
-repo defines none. Built cards and live pages have no **Style** button, because they show your real
+repo defines none. Built cards and live pages can't be styled here, because they show your real
 files, which the agent edits.
 
 ### Check component reuse
@@ -518,21 +517,18 @@ the frame to the preview's source: the exact code the sandbox renders, with a co
 ### Comments & "Copy for agent"
 
 <div align="center">
-<img src="docs/images/inspector.png" alt="Comments on a sketch in the feedback tray, with a Copy feedback for agent button" width="760">
+<img src="docs/images/comments.png" alt="The list of every open comment on the canvas, beside the sketches they belong to" width="900">
 </div>
 
-Leave freeform feedback on any sketch in the feedback tray. Its comments float straight over the
-canvas — only the cards are solid — and under them one panel holds the chat box and the copy row.
-Select a sketch and it appears as a tag inside the chat box: that's the sketch you're commenting on,
-and it filters the list to that sketch (✕ shows every sketch again). **Copy** formats those comments
-— plus names and IDs — into a tidy block you paste back into Claude Code; each card also has its own
-**Copy** for just that comment. A copy carries only the comments the agent hasn't seen yet, and marks
-them **Sent**; with nothing new, it re-sends everything still open. The agent resolves what it fixes
-(`klose resolve`), those comments move to a **Resolved** section with its note, and they stop being
-sent. Collapse the tray (the button at the end of the copy row) when you need the room: it becomes a
-summary as wide as the tray at the canvas's top right — the open-comment count, which reopens it, and
-the copy button — and it remembers how you left it. A half-written comment stays with its sketch while
-you look at another.
+Comments stay where they were made: each is a numbered **pin** on its element, or on the frame's edge
+when it is about the whole sketch. Click a pin to read it in place. The comment count in the bar opens
+the full list, by sketch, with the ones the agent has resolved and its notes at the end.
+
+**Copy for agent** in the bar formats the comments, with names and IDs, into a block you paste into
+your agent. It carries only the comments the agent hasn't had yet and marks them **Sent**; with nothing
+new, it copies everything still open once more. Each comment also has its own **Copy**, and each sketch
+in the list one for all of its comments. The agent resolves what it fixes (`klose resolve`), and those
+stop being copied. A half-written comment stays with its sketch while you look at another.
 
 ### Canvas navigation
 
@@ -543,12 +539,11 @@ once there's more than one sketch. With a sketch selected, arrows nudge it, **C*
 
 ### Element-scoped comments
 
-Click **Comment** in the sketch's toolbar, then click an element in the live preview. Or skip the
-button: while the comment box has focus the preview is already targetable, so you can start typing,
-click the thing you mean, and carry on. Either way the element lands as a token on the comment's own
-input line, and the agent gets the exact tag, text, classes and DOM path — so "make this bigger" is
-unambiguous. Each element comment shows as a numbered **pin** on the element itself; click a pin to
-find its comment in the tray, or to read it in place when the tray is collapsed.
+Press **Comment** or **C**, then click an element in any sketch. The box that opens beside it is joined
+to it by a red line, and the agent gets the exact tag, text, classes and DOM path, so "make this
+bigger" is unambiguous. Clicked the wrong thing? Click another element and the box moves to it with
+what you wrote; ✕ on the element makes the comment about the whole sketch. **Style** in the same box
+swaps to changing that element yourself, with your tokens.
 
 ### Grounded in your design system
 
@@ -563,7 +558,7 @@ build speaks your design language.
 ### Find & reuse existing components
 
 <div align="center">
-<img src="docs/images/components.png" alt="The Components tab — searchable index of the repo's real components with props and source" width="900">
+<img src="docs/images/components.png" alt="The Components page: a searchable list of the repo's real components" width="900">
 </div>
 
 The **Components** tab indexes your repo's *real* components — every exported `.tsx`/`.jsx` component,
@@ -575,7 +570,7 @@ render; ones that import repo-local modules are flagged instead). **Add to canva
 project's board as a *built* node linking the real file, so found components sit alongside your sketches.
 
 <div align="center">
-<img src="docs/images/components-detail.png" alt="A component's detail view — repo badge, live preview, props, import, and Add to canvas" width="900">
+<img src="docs/images/components-detail.png" alt="A component's details: Add to canvas, a live preview, its import line and its props" width="900">
 </div>
 
 The agent uses the same index. Before it sketches anything, `/klose` runs `npx klose components <query>`
@@ -587,19 +582,19 @@ ready-made reuse note.
 No login, no cloud, no keys. Projects are plain JSON under `.klose/projects/` in your repo — commit
 them as design history or `.gitignore` them; your call. Manage as many projects as you like.
 
-### Klose files: many per repo, saved as planning docs
+### Klose files: many per repo, exported as planning docs
 
 A repo can hold as many canvases as you like. The **Files** page lists them like files — sketches,
 how many are built, pending comments, and whether each one's copy in the repo is up to date — and
 the canvas keeps the ones you have open as tabs.
 
-**Save to repo** (the button, `⌘S` / `Ctrl+S` on a canvas, or `klose project export <id>`) writes
+**Export to repo** (the button, `⌘S` / `Ctrl+S` on a canvas, or `klose project export <id>`) writes
 the file into `docs/klose/<name>/`: a `README.md` with every sketch's description, notes, status
 and pending feedback, plus one `.tsx` per sketch holding its preview code. Commit that folder and
 the plan travels with the code — readable in review, and something the agent can be pointed at later
-("build the sketches in `docs/klose/billing/`"). Klose tracks each file as **Saved**, **Changed**
-(the canvas moved on since the last save) or not in the repo yet; rearranging sketches on the board
-doesn't count as a change. Saved sketches are marked so your type-checker, linter and Klose's own
+("build the sketches in `docs/klose/billing/`"). Klose tracks each file as **Exported**, **Changed**
+(the canvas moved on since the last export) or not in the repo yet; rearranging sketches on the board
+doesn't count as a change. Exported sketches are marked so your type-checker, linter and Klose's own
 component index skip them.
 
 ### One hub for every repo
@@ -699,7 +694,7 @@ klose project update <id> <json|@file.json>       Merge fields into a project
 klose project delete <id>                         Delete a project
 klose project add-node <id> <json|@file.json>     Add a sketch node to a project's canvas
 klose project update-node <id> <nodeId> <json|@file.json>   Update a sketch node (its code, comments, or mark it built)
-klose project export <id> [--out=<dir>] [--json]  Save a project into the repo as files (README + one .tsx per sketch)
+klose project export <id> [--out=<dir>] [--json]  Export a project into the repo as files (README + one .tsx per sketch)
 klose feedback [--project=<id>] [--all]           Read open feedback as structured JSON (--all adds resolved)
 klose feedback --triage [--project=<id>]          The same, after Jev says what each comment asks for and how much work it is
 klose project lint <id> <nodeId> [--no-jev]       Literal colours/radii/shadows in a sketch's preview where the repo has a token
@@ -816,9 +811,9 @@ when `TYPESAFE_API_KEY` is set in the environment Klose starts in:
   A sketch that is a primitive of a kind the repo already has primitives of (a second button, a
   second text field) is flagged on its frame with the existing ones, so the duplicate is caught
   before it is built. One request per sketch, until its name, description or notes change.
-- **Feedback triage** — `klose feedback --triage`, or **Triage** in the feedback tray: what each open
+- **Feedback triage** — `klose feedback --triage`, or **Triage** in the comment list: what each open
   comment asks for (copy, visual, layout, behaviour, scope) and how much work it is (quick, moderate,
-  rethink), shown on each comment and summed up in the tray, and handed to the agent with the
+  rethink), shown on each comment and summed up above the list, and handed to the agent with the
   feedback so it does the quick ones first and raises the rethinks with you. One request per sketch,
   until a comment changes.
 - **Token suggestions** — `klose project lint <id> <nodeId>`, or **Check tokens…** in a sketch's ⋯

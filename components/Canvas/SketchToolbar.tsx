@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Paintbrush, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MoreHorizontal, Palette, Scan, Sparkles, Trash2, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
 import { buildLintText, findingLine } from '../../lib/lintText.js';
@@ -12,20 +12,12 @@ type CaptureState = 'idle' | 'working' | 'done' | 'error';
 interface SketchToolbarProps {
   node: ComponentNode;
   zoom: number;
-  /** Screen pixels it has before it would run under the feedback tray. */
+  /** Screen pixels it has before it would run under the comment list. */
   room?: number;
   hasPreview: boolean;
-  /** Set on a live card whose page doesn't load klose-bridge.js: why picking an element isn't available. */
-  pickUnavailable?: string;
   showCode: boolean;
   capture: CaptureState;
   onToggleCode: () => void;
-  onComment: () => void;
-  /** Restyle an element with the repo's tokens. Absent where the preview isn't drawn from this sketch's code. */
-  onStyle?: () => void;
-  styling?: boolean;
-  /** True while the next click in the preview starts a comment. */
-  commenting?: boolean;
   /** Whether there is code behind the preview to look at. */
   canShowCode?: boolean;
   onScreenshot: (toClipboard: boolean) => void;
@@ -72,9 +64,8 @@ const SketchDetails: React.FC<{
   const [description, setDescription] = useState(node.description);
   const [notes, setNotes] = useState(node.notes || '');
 
-  const field =
-    'w-full rounded-lg border border-app-border bg-app-surface px-2.5 py-2 text-[13px] leading-relaxed text-app-primary outline-none focus:border-blue-500';
-  const label = 'text-xs font-semibold text-app-muted';
+  const field = 'field text-sm';
+  const label = 'text-[13px] font-semibold text-app-primary';
 
   return (
     <div className="flex w-80 flex-col gap-3 p-3">
@@ -111,7 +102,7 @@ const SketchDetails: React.FC<{
               {node.classification.overlaps.map((o, i) => (
                 <React.Fragment key={o.id}>
                   {i > 0 && ', '}
-                  <span className="font-mono text-amber-300" title={o.file}>{o.name}</span>
+                  <span className="font-mono font-semibold text-app-primary" title={o.file}>{o.name}</span>
                 </React.Fragment>
               ))}
             </>
@@ -128,8 +119,8 @@ const SketchDetails: React.FC<{
 };
 
 const VERDICT_CLASS: Record<string, string> = {
-  replace: 'text-emerald-300',
-  maybe: 'text-amber-300',
+  replace: 'text-app-primary font-semibold',
+  maybe: 'text-app-primary',
   keep: 'text-app-muted',
 };
 
@@ -169,15 +160,15 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
   return (
     <div role="dialog" aria-label="Token check" className="flex w-96 flex-col gap-2 p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-app-muted">Tokens in the preview</span>
-        <button type="button" onClick={onClose} className="grid h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary" aria-label="Close token check">
+        <span className="text-[15px] font-bold text-app-primary">Tokens in the preview</span>
+        <button type="button" onClick={onClose} className="grid h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-soft hover:text-app-primary" aria-label="Close token check">
           <X size={13} />
         </button>
       </div>
       {!result && !error && (
         <p className="flex items-center gap-2 py-2 text-xs text-app-muted"><Loader2 size={13} className="animate-spin" /> Checking{jevAvailable ? ' with Jev' : ''}…</p>
       )}
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p role="alert" className="flex items-start gap-1.5 text-[13px] font-medium text-app-primary"><AlertTriangle size={14} className="mt-0.5 flex-shrink-0" /> {error}</p>}
       {result && (
         <>
           <p className="text-xs leading-relaxed text-app-muted">
@@ -186,7 +177,7 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
               : `${result.findings.length} literal value${result.findings.length === 1 ? '' : 's'} where this repo has tokens (${tokenLine}).`}
           </p>
           {result.findings.length > 0 && (
-            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto canvas-scroll font-mono text-[11px] leading-relaxed">
+            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto font-mono text-xs leading-relaxed">
               {result.findings.map((f) => (
                 <li key={f.class} className={`break-all ${VERDICT_CLASS[f.verdict || ''] || 'text-app-secondary'}`}>{findingLine(f)}</li>
               ))}
@@ -194,13 +185,13 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
             </ul>
           )}
           {result.jev.error && (
-            <p className="flex items-start gap-1.5 text-xs leading-relaxed text-amber-300"><AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /> Jev couldn't suggest replacements: {result.jev.error}</p>
+            <p className="flex items-start gap-1.5 text-[13px] leading-snug text-app-primary"><AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /> Jev couldn't suggest replacements: {result.jev.error}</p>
           )}
           {!jevAvailable && result.findings.some((f) => f.candidates > 0) && (
             <p className="text-xs leading-relaxed text-app-muted">Set <code className="font-mono">TYPESAFE_API_KEY</code> before starting Klose to have Jev suggest which token each should become.</p>
           )}
           {result.findings.length > 0 && (
-            <button type="button" onClick={copy} className="flex h-9 items-center justify-center gap-2 rounded-lg bg-blue-600 text-[13px] font-semibold text-white hover:bg-blue-500">
+            <button type="button" onClick={copy} className="btn-primary">
               {copied ? <Check size={14} /> : <Copy size={14} />}
               {copied ? 'Copied' : 'Copy for agent'}
             </button>
@@ -211,11 +202,16 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
   );
 };
 
-const PRESET_ICONS: Record<string, React.ElementType> = {
-  Mobile: Smartphone,
-  Tablet,
-  Desktop: Monitor,
-  Card: RectangleHorizontal,
+/** A preset's outline, all drawn to one scale, so they tell apart by shape and size. */
+const PresetShape: React.FC<{ width: number; height: number }> = ({ width, height }) => {
+  const scale = 18 / Math.max(...SIZE_PRESETS.map((p) => p.width));
+  const w = width * scale;
+  const h = height * scale;
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x={10 - w / 2} y={10 - h / 2} width={w} height={h} rx="1" />
+    </svg>
+  );
 };
 
 /**
@@ -255,15 +251,15 @@ export const SketchSizePanel: React.FC<{
 
   return (
     <div
-      className="absolute right-full top-0 z-40 pr-2.5"
+      className="absolute right-full top-0 z-30 pr-2.5"
       style={{ transform: `scale(${1 / zoom})`, transformOrigin: '100% 0' }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      <div role="group" aria-label="Frame size" className="flex w-[52px] flex-col items-center gap-1 rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-xl">
+      <div role="group" aria-label="Frame size" className="box flex w-[52px] flex-col items-center gap-0.5 p-1">
         {(['width', 'height'] as const).map((axis) => (
-          <label key={axis} className="flex w-full flex-col items-center rounded-lg px-0.5 py-1 focus-within:ring-2 focus-within:ring-blue-500/60 hover:bg-app-surface-muted/10" title={axis === 'width' ? 'Frame width' : 'Frame height'}>
-            <span className="text-[11px] font-semibold text-app-muted">{axis === 'width' ? 'W' : 'H'}</span>
+          <label key={axis} className="flex w-full flex-col items-center rounded-lg px-0.5 py-1 focus-within:bg-app-surface-soft hover:bg-app-surface-soft" title={axis === 'width' ? 'Frame width' : 'Frame height'}>
+            <span className="text-xs font-semibold text-app-muted">{axis === 'width' ? 'W' : 'H'}</span>
             <input
               type="number"
               aria-label={axis === 'width' ? 'Frame width' : 'Frame height'}
@@ -274,13 +270,12 @@ export const SketchSizePanel: React.FC<{
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.currentTarget.blur();
               }}
-              className="w-full bg-transparent text-center font-mono text-[11px] text-app-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className="w-full bg-transparent rounded text-center text-xs font-medium tabular-nums text-app-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
           </label>
         ))}
         <span className="my-0.5 h-px w-7 bg-app-border" aria-hidden="true" />
         {SIZE_PRESETS.map((preset) => {
-          const Icon = PRESET_ICONS[preset.label] || RectangleHorizontal;
           const active = Math.round(node.width) === preset.width && Math.round(node.height) === preset.height;
           return (
             <button
@@ -291,10 +286,10 @@ export const SketchSizePanel: React.FC<{
               aria-label={`${preset.label} size, ${preset.width} by ${preset.height}`}
               title={`${preset.label} · ${preset.width} × ${preset.height}`}
               className={`grid h-8 w-8 place-items-center rounded-lg ${
-                active ? 'bg-blue-500/15 text-blue-400' : 'text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary'
+                active ? 'bg-app-primary text-app-surface-elevated' : 'text-app-secondary hover:bg-app-surface-soft hover:text-app-primary'
               }`}
             >
-              <Icon size={15} />
+              <PresetShape width={preset.width} height={preset.height} />
             </button>
           );
         })}
@@ -307,7 +302,7 @@ export const SketchSizePanel: React.FC<{
               disabled={!canFit}
               aria-label="Fit frame to preview"
               title="Fit the frame to the preview"
-              className="grid h-8 w-8 place-items-center rounded-lg text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary disabled:opacity-40"
+              className="grid h-8 w-8 place-items-center rounded-lg text-app-muted hover:bg-app-surface-soft hover:text-app-primary disabled:opacity-40"
             >
               <Scan size={15} />
             </button>
@@ -319,9 +314,9 @@ export const SketchSizePanel: React.FC<{
 };
 
 /**
- * Floating toolbar above the selected sketch: its name, starting a comment,
- * a screenshot, the code view, and the rarer actions (details, duplicate,
- * delete) behind ⋯. Fitting the frame lives with the other sizing controls,
+ * Floating toolbar above the selected sketch: a screenshot, the code view, and
+ * the rarer actions (details, duplicate, delete) behind ⋯. Commenting and
+ * styling are the canvas's own tools, in the bar at the bottom. Fitting the frame lives with the other sizing controls,
  * in the size panel. The status badge lives
  * on the frame's own header. Drawn at a constant on-screen size whatever the
  * canvas zoom.
@@ -331,14 +326,9 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   zoom,
   room,
   hasPreview,
-  pickUnavailable,
   showCode,
   capture,
   onToggleCode,
-  onComment,
-  onStyle,
-  styling = false,
-  commenting = false,
   canShowCode = true,
   onScreenshot,
   onDuplicate,
@@ -352,7 +342,7 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   const [classifying, setClassifying] = useState(false);
   const canCheckReuse = !STATIC && !!node.code && !node.url && node.status !== 'built';
   const ref = useRef<HTMLDivElement>(null);
-  // Wider than a narrow sketch, it grows to the left instead when the tray is in
+  // Wider than a narrow sketch, it grows to the left instead when the list is in
   // the way: at most until its right edge meets the sketch's.
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -382,9 +372,8 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   };
   useEffect(() => setOpen(null), [node.id]);
 
-  const btn = 'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-app-secondary hover:bg-app-surface-muted/10 hover:text-app-primary';
-  const iconBtn = 'grid h-8 w-8 place-items-center rounded-lg text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary';
-  const menuItem = 'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-[13px] text-app-secondary hover:bg-app-surface-muted/10 hover:text-app-primary disabled:opacity-40';
+  const iconBtn = 'btn-icon !min-h-8 !w-8';
+  const menuItem = 'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-app-primary hover:bg-app-surface-soft disabled:opacity-40';
 
   return (
     <div
@@ -394,48 +383,31 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      <div role="toolbar" aria-label={`${node.name || 'Untitled sketch'} actions`} className="relative flex items-center gap-1 whitespace-nowrap rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-xl">
-        <span className="max-w-56 truncate px-2 text-[13px] font-semibold text-app-primary">{node.name || 'Untitled sketch'}</span>
-        <Divider />
-        {!hasPreview && pickUnavailable && (
-          <button type="button" className={`${btn} cursor-not-allowed opacity-50`} disabled title={pickUnavailable} data-testid="pick-unavailable">
-            <MessageSquarePlus size={15} /> Comment
-          </button>
-        )}
-        {hasPreview && (
-          <button type="button" className={`${btn} ${commenting ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} onClick={onComment} aria-pressed={commenting} title="Click an element in the preview to attach your comment to it (C)">
-            <MessageSquarePlus size={15} /> Comment
-          </button>
-        )}
-        {hasPreview && onStyle && (
-          <button type="button" className={`${btn} ${styling ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} data-style-button onClick={onStyle} aria-pressed={styling} title="Click an element in the preview to change its colours, spacing and type with your tokens (S)">
-            <Paintbrush size={15} /> Style
-          </button>
-        )}
+      <div role="toolbar" aria-label={`${node.name || 'Untitled sketch'} actions`} className="box relative flex items-center gap-0.5 whitespace-nowrap p-1">
         {hasPreview && (
           <>
             <button
               type="button"
-              className={`${iconBtn} ${capture === 'done' ? 'text-emerald-400' : capture === 'error' ? 'text-red-400' : ''}`}
+              className={`${iconBtn} `}
               disabled={capture === 'working'}
               onClick={(e) => onScreenshot(e.altKey || e.shiftKey)}
               aria-label="Screenshot"
               title="Screenshot as PNG (⌥-click copies it instead)"
             >
-              {capture === 'working' ? <Loader2 size={15} className="animate-spin" /> : capture === 'done' ? <Check size={15} /> : <Camera size={15} />}
+              {capture === 'working' ? <Loader2 size={15} className="animate-spin" /> : capture === 'done' ? <Check size={15} /> : capture === 'error' ? <AlertTriangle size={15} /> : <Camera size={15} />}
             </button>
             <Divider />
-            {canShowCode && <button type="button" className={`${iconBtn} ${showCode ? 'text-blue-400' : ''}`} onClick={onToggleCode} aria-pressed={showCode} aria-label={showCode ? 'Show live preview' : 'Show preview code'} title={showCode ? 'Back to the live preview' : 'View the code behind this preview'}>
+            {canShowCode && <button type="button" className={iconBtn} onClick={onToggleCode} aria-pressed={showCode} aria-label={showCode ? 'Show live preview' : 'Show preview code'} title={showCode ? 'Back to the live preview' : 'View the code behind this preview'}>
               {showCode ? <Eye size={15} /> : <Code2 size={15} />}
             </button>}
           </>
         )}
-        <button ref={moreRef} type="button" className={`${iconBtn} ${open === 'menu' ? 'bg-app-surface-muted/10 text-app-primary' : ''}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'menu'} onClick={() => setOpen(open === 'menu' ? null : 'menu')}>
+        <button ref={moreRef} type="button" className={`${iconBtn} ${open === 'menu' ? 'bg-app-surface-soft text-app-primary' : ''}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'menu'} onClick={() => setOpen(open === 'menu' ? null : 'menu')}>
           <MoreHorizontal size={16} />
         </button>
 
         {open === 'menu' && (
-          <div ref={popoverRef} role="menu" aria-label="More actions" onKeyDown={onMenuKey} className="absolute right-0 top-full mt-1.5 flex w-56 flex-col rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-2xl">
+          <div ref={popoverRef} role="menu" aria-label="More actions" onKeyDown={onMenuKey} className="absolute right-0 top-full mt-1.5 flex w-56 flex-col box p-1">
             <button type="button" role="menuitem" className={menuItem} onClick={() => setOpen('details')}>
               <span className="flex items-center gap-2"><FileText size={14} /> Details…</span>
             </button>
@@ -473,7 +445,7 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
             <button type="button" role="menuitem" className={menuItem} onClick={() => { onDuplicate(); setOpen(null); }}>
               <span className="flex items-center gap-2"><Copy size={14} /> Duplicate</span>
             </button>
-            <button type="button" role="menuitem" className={`${menuItem} text-red-400 hover:text-red-300`} onClick={() => { onDelete(); setOpen(null); }}>
+            <button type="button" role="menuitem" className={`${menuItem}`} onClick={() => { onDelete(); setOpen(null); }}>
               <span className="flex items-center gap-2"><Trash2 size={14} /> Delete</span>
               <span className="text-xs text-app-muted">⌫</span>
             </button>
@@ -481,19 +453,19 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         )}
 
         {open === 'details' && (
-          <div ref={popoverRef} role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal box">
             <SketchDetails key={node.id} node={node} onUpdate={onUpdate} />
           </div>
         )}
         {open === 'reuse' && canCheckReuse && (
-          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal box">
             <Suspense fallback={<p role="status" className="p-3 text-xs text-app-muted">Loading check…</p>}>
               <ComponentReusePanel code={node.code!} onClose={() => setOpen(null)} />
             </Suspense>
           </div>
         )}
         {open === 'lint' && onLint && (
-          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal box">
             <SketchLintPanel node={node} jevAvailable={jevAvailable} onLint={onLint} onClose={() => setOpen(null)} />
           </div>
         )}

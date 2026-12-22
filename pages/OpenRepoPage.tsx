@@ -1,7 +1,9 @@
 import OnlineWorkspaces from '../components/OnlineWorkspaces';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FolderOpen, FolderSync, ShieldCheck, TerminalSquare } from 'lucide-react';
+import { FolderOpen, FolderSync } from 'lucide-react';
+import { Brand } from '../components/ui/KloseMark';
+import { Note } from '../components/ui/Note';
 import {
   DirHandleLike,
   ensurePermission,
@@ -89,95 +91,70 @@ const OpenRepoPage: React.FC = () => {
     setRemembered(null);
   };
 
-  const primary =
-    'inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60';
-  const secondary =
-    'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-app-surface px-4 py-2.5 text-sm font-medium text-app-primary transition-colors hover:border-app-border-strong hover:bg-app-surface-soft disabled:cursor-not-allowed disabled:opacity-60';
+  const reopenable = remembered && !session;
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-app-bg px-5 py-10 text-app-primary">
-      <div className="w-full max-w-xl">
-        <div className="mb-8 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-full bg-app-primary shadow-[0_0_20px_rgba(59,130,246,0.2)]" />
-          <span className="font-logo text-xl font-bold tracking-tight">Klose</span>
-          <span className="rounded-full border border-app-border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-app-muted">hosted canvas</span>
-        </div>
-
-        <h1 className="text-2xl font-semibold tracking-tight">Open a project</h1>
-        <p className="mt-2 max-w-prose text-sm leading-relaxed text-app-secondary">
-          Point this page at the repo you design in. It reads and writes the <code className="rounded bg-app-surface-soft px-1 py-0.5 font-mono text-xs">.klose/</code> folder
-          there, the same files your coding agent writes, so sketches show up here as the agent adds them. Local folders stay on your machine. Or open an online workspace below.
-        </p>
-
-        {!supported ? (
-          <div className="mt-6 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-app-secondary">
-            <p className="font-medium text-app-primary">This browser can't open a folder.</p>
-            <p className="mt-1">
-              Opening a folder from a web page works in Chrome, Edge and other Chromium browsers. In this one, run Klose next to the repo instead:
+    <main className="h-screen overflow-y-auto px-5 py-10 text-app-primary">
+      <div className="mx-auto w-full max-w-2xl">
+        <Brand />
+        <div className="box mt-5 divide-y-[1.5px] divide-app-border">
+          <section className="p-6 sm:p-8">
+            <h1 className="text-3xl font-extrabold tracking-tight">Open a project</h1>
+            <p className="mt-2 max-w-[65ch] text-base leading-relaxed text-app-secondary">
+              Point this page at the repo you design in. It reads and writes the <code className="font-mono text-[15px] font-medium text-app-primary">.klose/</code> folder
+              there, the same files your coding agent writes, so sketches show up here as the agent adds them. Local folders stay on your machine.
             </p>
-            <pre className="mt-3 overflow-x-auto rounded-lg bg-app-surface-elevated p-3 font-mono text-xs text-app-primary">npx klose serve --open</pre>
-          </div>
-        ) : (
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-            {remembered && !session && (
-              <button type="button" className={primary} onClick={reopen} disabled={busy} data-testid="reopen-folder">
-                <FolderSync size={16} />
-                Reopen {remembered.name}
-              </button>
+
+            {!supported ? (
+              <div className="mt-5 text-base leading-relaxed">
+                <p className="font-bold">This browser can't open a folder</p>
+                <p className="mt-1 text-app-secondary">
+                  Opening a folder from a web page works in Chrome, Edge and other Chromium browsers. In this one, run Klose next to the repo instead:
+                </p>
+                <pre className="mt-3 overflow-x-auto rounded-lg bg-app-surface-soft px-3.5 py-3 font-mono text-[15px]">npx klose serve --open</pre>
+              </div>
+            ) : (
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                {reopenable && (
+                  <button type="button" className="btn-primary btn-lg" onClick={reopen} disabled={busy} data-testid="reopen-folder">
+                    <FolderSync size={17} /> Reopen {remembered.name}
+                  </button>
+                )}
+                <button type="button" className={`${reopenable ? 'btn' : 'btn-primary'} btn-lg`} onClick={choose} disabled={busy} data-testid="choose-folder">
+                  <FolderOpen size={17} /> {remembered ? 'Choose another folder' : 'Choose the repo folder'}
+                </button>
+                {session && <button type="button" className="btn btn-lg" onClick={goOn}>Back to {session.name}</button>}
+              </div>
             )}
-            <button type="button" className={remembered && !session ? secondary : primary} onClick={choose} disabled={busy} data-testid="choose-folder">
-              <FolderOpen size={16} />
-              {remembered ? 'Choose another folder' : 'Choose the repo folder'}
-            </button>
-            {session && (
-              <button type="button" className={secondary} onClick={goOn}>
-                Back to {session.name}
-              </button>
+
+            {error && <Note className="mt-4">{error}</Note>}
+
+            {remembered && supported && (
+              <p className="mt-3 text-sm text-app-muted">
+                The browser remembers the folder between visits.{' '}
+                <button type="button" onClick={forget} className="cursor-pointer rounded font-semibold text-app-primary underline underline-offset-2">Forget it</button>
+              </p>
             )}
-          </div>
-        )}
 
-        {error && (
-          <p className="mt-4 text-sm text-red-400" role="alert">
-            {error}
-          </p>
-        )}
-
-        {remembered && supported && (
-          <p className="mt-3 text-xs text-app-muted">
-            The browser remembers the folder between visits.{' '}
-            <button type="button" onClick={forget} className="underline decoration-dotted underline-offset-2 hover:text-app-primary">
-              Forget it
-            </button>
-          </p>
-        )}
-
-        <OnlineWorkspaces />
-
-        <dl className="mt-10 grid gap-5 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="flex items-center gap-2 font-medium text-app-primary">
-              <ShieldCheck size={15} className="text-emerald-400" /> Only .klose/
-            </dt>
-            <dd className="mt-1 text-app-muted">The page writes nothing else in the repo, and reads your stylesheets only to match your design tokens.</dd>
-          </div>
-          <div>
-            <dt className="flex items-center gap-2 font-medium text-app-primary">
-              <TerminalSquare size={15} className="text-indigo-400" /> Same files as the agent
-            </dt>
-            <dd className="mt-1 text-app-muted">
-              <code className="font-mono text-xs">/klose</code> keeps working through the CLI. New sketches appear here within a second or two.
-            </dd>
-          </div>
-          <div>
-            <dt className="flex items-center gap-2 font-medium text-app-primary">
-              <FolderSync size={15} className="text-amber-400" /> When you need it
-            </dt>
-            <dd className="mt-1 text-app-muted">Close the tab when you are done. There is no process to stop and nothing to update.</dd>
-          </div>
-        </dl>
+            <dl className="mt-7 grid gap-x-6 gap-y-4 text-[15px] leading-snug sm:grid-cols-3">
+              <div>
+                <dt className="font-bold">Only .klose/</dt>
+                <dd className="mt-0.5 text-app-secondary">The page writes nothing else in the repo, and reads your stylesheets only to match your design tokens.</dd>
+              </div>
+              <div>
+                <dt className="font-bold">Same files as the agent</dt>
+                <dd className="mt-0.5 text-app-secondary"><code className="font-mono text-sm">/klose</code> keeps working through the CLI. New sketches appear here within a second or two.</dd>
+              </div>
+              <div>
+                <dt className="font-bold">When you need it</dt>
+                <dd className="mt-0.5 text-app-secondary">Close the tab when you are done. There is no process to stop and nothing to update.</dd>
+              </div>
+            </dl>
+          </section>
+          <OnlineWorkspaces />
+        </div>
       </div>
-    </div>
+    </main>
   );
 };
 

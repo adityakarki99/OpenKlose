@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, FolderPlus, Loader2, Lock, MousePointerClick, Sparkles, Terminal } from 'lucide-react';
+import { AlertTriangle, Check, FolderPlus, Loader2 } from 'lucide-react';
 import { SetupState } from '../types';
 import { addRepoFolder, finishSetup, getSetup, installSkills } from '../services/hubService';
 import { HUB_HOME } from '../lib/repoScope';
 import { AgentDot } from '../components/Hub/AgentDot';
+import { Brand } from '../components/ui/KloseMark';
+import { Note } from '../components/ui/Note';
+import { Switch } from '../components/ui/Switch';
 import { SuggestedPrompts } from '../components/Hub/SuggestedPrompts';
 
 const STEPS = ['welcome', 'repos', 'skill', 'ready'] as const;
@@ -18,72 +21,35 @@ const IN_DESKTOP_APP = new URLSearchParams(window.location.search).get('shell') 
 
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
-const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string; hint: string; disabled?: boolean }> = ({
-  checked,
-  onChange,
-  label,
-  hint,
-  disabled,
-}) => (
-  <label className={`flex items-start justify-between gap-4 rounded-xl border border-app-border bg-app-surface px-4 py-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
-    <span>
-      <span className="block text-sm font-medium text-app-primary">{label}</span>
-      <span className="block text-xs text-app-muted">{hint}</span>
-    </span>
-    <input
-      type="checkbox"
-      role="switch"
-      checked={checked}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-      className="peer sr-only"
-    />
-    <span
-      aria-hidden
-      className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ceko-accent/50 ${
-        checked ? 'bg-ceko-accent' : 'bg-app-surface-soft'
-      }`}
-    >
-      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
-    </span>
-  </label>
-);
-
 const StatusLine: React.FC<{ ok: boolean; children: React.ReactNode }> = ({ ok, children }) => (
-  <div className="flex items-start gap-2.5 text-sm">
-    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-400/15 text-amber-500'}`}>
-      {ok ? <Check size={11} strokeWidth={3} /> : <AlertTriangle size={10} strokeWidth={2.5} />}
-    </span>
-    <span className="text-app-secondary">{children}</span>
+  <div className="flex items-start gap-2.5 text-[15px] leading-snug">
+    {ok ? <Check size={18} strokeWidth={3} className="shrink-0 text-app-built" /> : <AlertTriangle size={18} className="shrink-0" />}
+    <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
   </div>
 );
+
+const Title: React.FC<{ children: React.ReactNode }> = ({ children }) => <h1 className="text-3xl font-extrabold tracking-tight">{children}</h1>;
+const Lead: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className="mt-2 max-w-[60ch] text-base leading-relaxed text-app-secondary">{children}</p>;
 
 // ---------------------------------------------------------------- steps
 
 const WelcomeStep: React.FC = () => (
-  <div className="flex flex-col items-center text-center">
-    <div className="mb-6 h-14 w-14 rounded-full bg-app-primary shadow-[0_0_40px_rgba(59,130,246,0.25)]" />
-    <h1 className="text-3xl font-bold tracking-tight text-app-primary">The canvas your coding agent is missing.</h1>
-    <p className="mt-3 max-w-md text-sm leading-relaxed text-app-muted">
-      Sketch UI as live previews in your repo's real design system, point at exactly what's wrong, and let the agent build it.
-    </p>
-    <div className="mt-8 grid w-full max-w-lg grid-cols-3 gap-3 text-left">
+  <div>
+    <h1 className="text-balance text-4xl font-extrabold leading-[1.04] tracking-tight sm:text-5xl">Point at the piece that's wrong.</h1>
+    <Lead>Klose is a canvas for your coding agent. It draws UI in your repo's real design system, you point at what should change, and the agent builds it.</Lead>
+    <ol className="mt-7 space-y-3.5">
       {[
-        { icon: Sparkles, title: 'Sketch', body: 'Your agent puts rendered ideas on a canvas.' },
-        { icon: MousePointerClick, title: 'Point', body: 'Click an element and say what to change.' },
-        { icon: Terminal, title: 'Build', body: 'The agent writes the real file in your repo.' },
-      ].map(({ icon: Icon, title, body }) => (
-        <div key={title} className="rounded-xl border border-app-border bg-app-surface p-3">
-          <Icon size={16} className="mb-2 text-ceko-accent" />
-          <div className="text-sm font-semibold text-app-primary">{title}</div>
-          <div className="mt-0.5 text-xs leading-relaxed text-app-muted">{body}</div>
-        </div>
+        ['Sketch', 'Your agent puts rendered ideas on a canvas.'],
+        ['Point', 'Click an element and say what to change.'],
+        ['Build', 'The agent writes the real file in your repo.'],
+      ].map(([title, body], i) => (
+        <li key={title} className="flex items-baseline gap-4">
+          <span className="w-7 flex-shrink-0 text-3xl font-black leading-none tabular-nums" aria-hidden="true">{i + 1}</span>
+          <span className="text-base leading-snug text-app-secondary"><strong className="font-bold text-app-primary">{title}.</strong> {body}</span>
+        </li>
       ))}
-    </div>
-    <p className="mt-8 flex items-center gap-1.5 text-xs text-app-subtle">
-      <Lock size={12} />
-      Runs on this machine. No account, no cloud, no AI model of its own.
-    </p>
+    </ol>
+    <p className="mt-7 text-sm text-app-muted">Runs on this machine. No account, no cloud, no AI model of its own.</p>
   </div>
 );
 
@@ -114,21 +80,20 @@ const ReposStep: React.FC<{ state: SetupState; onChange: (s: SetupState) => void
 
   return (
     <div>
-      <h1 className="text-2xl font-bold tracking-tight text-app-primary">Where you work</h1>
-      <p className="mt-1 text-sm text-app-muted">Klose finds your repos from Claude Code's own session files. Nothing is installed in them.</p>
+      <Title>Where you work</Title>
+      <Lead>Klose finds your repos from Claude Code's own session files. Nothing is installed in them.</Lead>
 
-      <div className="mt-6 space-y-2">
+      <div className="mt-5">
         {claudeCode.found ? (
           <StatusLine ok>
-            Claude Code found at <code className="font-mono text-app-primary">{claudeCode.dir}</code>
-            {' · '}
+            Claude Code found at <code className="font-mono text-sm">{claudeCode.dir}</code>:{' '}
             {claudeCode.sessions ? `${plural(claudeCode.sessions, 'session')} open, ` : ''}
             {plural(claudeCode.recentFolders, 'folder')} used in the last 2 weeks
           </StatusLine>
         ) : (
           <StatusLine ok={false}>
             Claude Code isn't on this machine yet (looked in <code className="font-mono">{claudeCode.dir}</code>).{' '}
-            <a href="https://claude.com/claude-code" target="_blank" rel="noreferrer" className="text-ceko-accent hover:underline">
+            <a href="https://claude.com/claude-code" target="_blank" rel="noreferrer" className="rounded font-semibold underline underline-offset-2">
               Install it
             </a>
             , or add a repo by hand below.
@@ -136,19 +101,19 @@ const ReposStep: React.FC<{ state: SetupState; onChange: (s: SetupState) => void
         )}
       </div>
 
-      <div className="mt-5 text-[11px] font-medium uppercase tracking-[0.14em] text-app-subtle">Repos found · {repos.length}</div>
-      <div className="mt-2 max-h-56 space-y-1 overflow-y-auto canvas-scroll">
+      <h2 className="mt-6 text-lg font-bold">Repos found <span className="ml-1 text-sm font-medium text-app-muted">{repos.length}</span></h2>
+      <div className="mt-1 max-h-60 divide-y-[1.5px] divide-app-border overflow-y-auto border-y-[1.5px] border-app-border">
         {repos.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-app-border px-4 py-6 text-center text-sm text-app-muted">
+          <p className="py-4 text-[15px] text-app-secondary">
             Nothing yet. Repos show up once Claude Code has run in them, or add one below.
           </p>
         ) : (
           repos.map((r) => (
-            <div key={r.id} className="flex items-center gap-3 rounded-lg border border-app-border bg-app-surface px-3 py-2">
+            <div key={r.id} className="flex items-center gap-3 py-2.5">
               <AgentDot agent={r.agent} size="sm" />
-              <span className="truncate text-sm font-medium text-app-primary">{r.name}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-app-subtle">{r.path}</span>
-              {r.files > 0 && <span className="shrink-0 text-xs text-app-muted">{plural(r.files, 'file')}</span>}
+              <span className="truncate text-[15px] font-semibold">{r.name}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-app-muted">{r.path}</span>
+              {r.files > 0 && <span className="shrink-0 text-sm text-app-muted">{plural(r.files, 'file')}</span>}
             </div>
           ))
         )}
@@ -160,23 +125,19 @@ const ReposStep: React.FC<{ state: SetupState; onChange: (s: SetupState) => void
           onChange={(e) => setFolder(e.target.value)}
           placeholder="~/code/my-app"
           aria-label="Path of a repo to add"
-          className="h-9 flex-1 rounded-lg border border-app-border bg-app-surface px-3 font-mono text-sm text-app-primary placeholder:text-app-subtle focus:border-ceko-accent/60 focus:outline-none"
+          className="field flex-1 font-mono text-[15px]"
         />
         <button
           type="submit"
           disabled={!folder.trim() || adding}
-          className="flex h-9 items-center gap-1.5 rounded-lg border border-app-border px-3 text-sm font-medium text-app-secondary transition-colors hover:bg-app-surface-soft disabled:opacity-50"
+          className="btn !min-h-10"
         >
           {adding ? <Loader2 size={14} className="animate-spin" /> : <FolderPlus size={14} />}
           Add repo
         </button>
       </form>
-      {error && (
-        <p className="mt-2 text-xs text-red-400" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && !error && <p className="mt-2 text-xs text-app-muted">{notice}</p>}
+      {error && <Note className="mt-3">{error}</Note>}
+      {notice && !error && <p role="status" className="mt-2 text-[15px] text-app-secondary">{notice}</p>}
     </div>
   );
 };
@@ -201,20 +162,18 @@ const SkillStep: React.FC<{ state: SetupState; onChange: (s: SetupState) => void
 
   return (
     <div>
-      <h1 className="text-2xl font-bold tracking-tight text-app-primary">Teach Claude Code /klose</h1>
-      <p className="mt-1 text-sm text-app-muted">
-        One skill, installed once in <code className="font-mono text-app-secondary">{skills.dir}</code>, works in every repo. It tells the agent how to
-        put sketches on the canvas and read your comments.
-      </p>
+      <Title>Teach Claude Code /klose</Title>
+      <Lead>
+        One skill, installed once in <code className="font-mono text-[15px]">{skills.dir}</code>, works in every repo. It tells the agent how to put
+        sketches on the canvas and read your comments.
+      </Lead>
 
-      <div className="mt-6 space-y-1.5">
+      <div className="mt-5 divide-y-[1.5px] divide-app-border border-y-[1.5px] border-app-border empty:hidden">
         {skills.list.map((s) => (
-          <div key={s.name} className="flex items-center justify-between rounded-lg border border-app-border bg-app-surface px-3 py-2">
-            <code className="font-mono text-sm text-app-primary">/{s.name}</code>
+          <div key={s.name} className="flex items-center justify-between py-2.5">
+            <code className="font-mono text-[15px] font-medium">/{s.name}</code>
             <span
-              className={`text-xs ${
-                s.state === 'current' ? 'text-emerald-400' : s.state === 'edited' ? 'text-app-muted' : 'text-amber-500'
-              }`}
+              className={`text-[15px] ${s.state === 'current' ? 'font-semibold text-app-built' : s.state === 'edited' ? 'text-app-muted' : 'font-semibold'}`}
             >
               {{ current: 'Installed', edited: 'Installed (your edits kept)', outdated: 'Update available', missing: 'Not installed' }[s.state]}
             </span>
@@ -225,29 +184,25 @@ const SkillStep: React.FC<{ state: SetupState; onChange: (s: SetupState) => void
       {skills.installed ? (
         <div className="mt-5 space-y-2">
           <StatusLine ok>Installed. Claude Code sessions you start from now on have /klose.</StatusLine>
-          <p className="pl-6 text-xs text-app-subtle">Sessions already open pick it up after a restart.</p>
+          <p className="pl-7 text-sm text-app-muted">Sessions already open pick it up after a restart.</p>
         </div>
       ) : (
         <button
           type="button"
           onClick={install}
           disabled={installing}
-          className="mt-5 flex items-center gap-2 rounded-lg bg-ceko-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:opacity-60"
+          className="btn-primary btn-lg mt-5"
         >
           {installing && <Loader2 size={14} className="animate-spin" />}
           {skills.list.some((s) => s.state === 'outdated') ? 'Update the skills' : 'Install for every repo'}
         </button>
       )}
       {edited.length > 0 && (
-        <p className="mt-3 text-xs text-app-subtle">
+        <p className="mt-3 text-sm text-app-muted">
           You've edited {edited.map((s) => `/${s.name}`).join(', ')}, so Klose leaves {edited.length === 1 ? 'it' : 'them'} alone.
         </p>
       )}
-      {error && (
-        <p className="mt-2 text-xs text-red-400" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Note className="mt-3">{error}</Note>}
     </div>
   );
 };
@@ -263,18 +218,15 @@ const ReadyStep: React.FC<{
 
   return (
     <div>
-      <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
-        <Check size={20} strokeWidth={2.5} />
-      </div>
-      <h1 className="text-2xl font-bold tracking-tight text-app-primary">Ready</h1>
-      <p className="mt-1 text-sm text-app-muted">
+      <Title>Ready</Title>
+      <Lead>
         {plural(state.repos.length, 'repo')} on the canvas
         {state.skills.installed ? ', and /klose is installed for all of them.' : '. Install /klose from the last step whenever you like.'}
-      </p>
+      </Lead>
 
       {IN_DESKTOP_APP && (
-        <div className="mt-6 space-y-2">
-          <Toggle
+        <div className="mt-4 divide-y-[1.5px] divide-app-border border-y-[1.5px] border-app-border">
+          <Switch
             checked={startAtLogin}
             onChange={setStartAtLogin}
             label="Start Klose at login"
@@ -284,8 +236,8 @@ const ReadyStep: React.FC<{
       )}
 
       {mb.supported && !IN_DESKTOP_APP && (
-        <div className="mt-6 space-y-2">
-          <Toggle
+        <div className="mt-4 divide-y-[1.5px] divide-app-border border-y-[1.5px] border-app-border">
+          <Switch
             checked={menuBar}
             onChange={setMenuBar}
             disabled={!mb.canBuild && !mb.running}
@@ -296,7 +248,7 @@ const ReadyStep: React.FC<{
                 : "Needs Apple's command line tools: xcode-select --install"
             }
           />
-          <Toggle
+          <Switch
             checked={startAtLogin}
             onChange={setStartAtLogin}
             disabled={!mb.canBuild}
@@ -306,8 +258,8 @@ const ReadyStep: React.FC<{
         </div>
       )}
 
-      <div className="mt-6 text-[11px] font-medium uppercase tracking-[0.14em] text-app-subtle">Try it in Claude Code</div>
-      <p className="mb-2 mt-1 text-xs text-app-muted">Open Claude Code in one of your repos and paste one of these. Click to copy.</p>
+      <h2 className="mt-6 text-lg font-bold">Try it in Claude Code</h2>
+      <p className="mt-0.5 text-[15px] text-app-secondary">Open Claude Code in one of your repos and paste one of these.</p>
       <SuggestedPrompts />
     </div>
   );
@@ -374,107 +326,70 @@ const WelcomePage: React.FC = () => {
 
   if (loadError || !state) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-app-bg font-sans text-app-primary">
+      <main className="grid h-screen place-items-center px-5 text-app-primary">
         {loadError ? (
-          <div className="text-center">
-            <p className="text-sm font-semibold">Klose could not start setup</p>
-            <p className="mt-1 text-xs text-app-muted">{loadError}</p>
-            <button type="button" onClick={load} className="mt-4 rounded-lg border border-app-border px-3 py-1.5 text-sm hover:bg-app-surface-soft">
-              Try again
-            </button>
+          <div className="box max-w-md p-6">
+            <h1 className="text-2xl font-bold">Klose could not start setup</h1>
+            <p className="mt-1 text-base text-app-secondary" role="alert">{loadError}</p>
+            <button type="button" onClick={load} className="btn-primary mt-4">Try again</button>
           </div>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-app-muted">
-            <Loader2 size={14} className="animate-spin" /> Preparing Klose…
-          </p>
+          <p className="flex items-center gap-2 text-base" role="status"><Loader2 size={17} className="animate-spin" /> Preparing Klose…</p>
         )}
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-app-bg font-sans text-app-primary selection:bg-ceko-accent/30">
-      <header className="flex items-center justify-between px-6 py-4">
-        <div className="flex items-center gap-2.5">
-          <div className="h-6 w-6 rounded-full bg-app-primary" />
-          <span className="font-logo text-base font-bold tracking-tight">Klose</span>
-          <span className="text-xs text-app-subtle">Setup</span>
-        </div>
-        {step !== 'ready' && (
-          <button type="button" onClick={() => finish({})} disabled={finishing} className="text-xs text-app-muted hover:text-app-primary">
-            Skip setup
-          </button>
-        )}
-      </header>
+    <div className="h-screen overflow-y-auto px-5 py-8 text-app-primary">
+      <div className="mx-auto w-full max-w-2xl">
+        <header className="flex items-center justify-between">
+          <Brand />
+          {step !== 'ready' && (
+            <button type="button" onClick={() => finish({})} disabled={finishing} className="btn-quiet">Skip setup</button>
+          )}
+        </header>
 
-      <main className="flex flex-1 items-center justify-center px-6 py-8">
-        <div className="w-full max-w-xl">
-          <div ref={headingRef} tabIndex={-1} className="focus:outline-none" aria-live="polite">
-            <span className="sr-only">
-              Step {index + 1} of {STEPS.length}
-            </span>
-            {step === 'welcome' && <WelcomeStep />}
-            {step === 'repos' && <ReposStep state={state} onChange={setState} />}
-            {step === 'skill' && <SkillStep state={state} onChange={setState} />}
-            {step === 'ready' && (
-              <ReadyStep state={state} menuBar={menuBar} startAtLogin={startAtLogin} setMenuBar={setMenuBar} setStartAtLogin={setStartAtLogin} />
-            )}
-          </div>
-
-          {warnings.length > 0 && (
-            <div className="mt-5 space-y-1 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-500" role="alert">
-              {warnings.map((w) => (
-                <p key={w}>{w}</p>
-              ))}
-              <p className="pt-1 text-app-muted">Setup is finished anyway — you can change these from the menu bar later.</p>
+        <div className="box mt-5">
+          <main className="p-6 sm:p-8">
+            <div ref={headingRef} tabIndex={-1} className="focus:outline-none" aria-live="polite">
+              {step === 'welcome' && <WelcomeStep />}
+              {step === 'repos' && <ReposStep state={state} onChange={setState} />}
+              {step === 'skill' && <SkillStep state={state} onChange={setState} />}
+              {step === 'ready' && (
+                <ReadyStep state={state} menuBar={menuBar} startAtLogin={startAtLogin} setMenuBar={setMenuBar} setStartAtLogin={setStartAtLogin} />
+              )}
             </div>
-          )}
-          {finishError && (
-            <p className="mt-4 text-xs text-red-400" role="alert">
-              {finishError}
-            </p>
-          )}
-        </div>
-      </main>
 
-      <footer className="flex items-center justify-between border-t border-app-border px-6 py-4">
-        <button
-          type="button"
-          onClick={back}
-          disabled={index === 0}
-          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-app-muted transition-colors hover:text-app-primary disabled:invisible"
-        >
-          <ArrowLeft size={14} /> Back
-        </button>
-        <div className="flex gap-1.5" aria-hidden>
-          {STEPS.map((s, i) => (
-            <span key={s} className={`h-1.5 rounded-full transition-all ${i === index ? 'w-5 bg-ceko-accent' : i < index ? 'w-1.5 bg-app-muted' : 'w-1.5 bg-app-surface-soft'}`} />
-          ))}
+            {warnings.length > 0 && (
+              <Note className="mt-5">
+                {warnings.map((w) => <p key={w}>{w}</p>)}
+                <p className="mt-1 text-app-secondary">Setup is finished anyway. You can change these from the menu bar later.</p>
+              </Note>
+            )}
+            {finishError && <Note className="mt-4">{finishError}</Note>}
+          </main>
+
+          <footer className="flex items-center justify-between gap-3 border-t-[1.5px] border-app-border px-6 py-4 sm:px-8">
+            <span className="text-[15px] font-medium tabular-nums text-app-muted">Step {index + 1} of {STEPS.length}</span>
+            <span className="flex items-center gap-2.5">
+              {index > 0 && <button type="button" onClick={back} className="btn btn-lg">Back</button>}
+              {warnings.length > 0 ? (
+                <a href={HUB_HOME} className="btn-primary btn-lg">Open Klose</a>
+              ) : step === 'ready' ? (
+                <button type="button" onClick={done} disabled={finishing} className="btn-primary btn-lg">
+                  {finishing && <Loader2 size={16} className="animate-spin" />}
+                  {finishing ? 'Finishing…' : 'Open Klose'}
+                </button>
+              ) : (
+                <button type="button" onClick={next} className={`${step === 'skill' && !state.skills.installed ? 'btn' : 'btn-primary'} btn-lg`}>
+                  {step === 'welcome' ? 'Get started' : step === 'skill' && !state.skills.installed ? 'Not now' : 'Continue'}
+                </button>
+              )}
+            </span>
+          </footer>
         </div>
-        {warnings.length > 0 ? (
-          <a href={HUB_HOME} className="rounded-lg bg-ceko-accent px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-500">
-            Open Klose
-          </a>
-        ) : step === 'ready' ? (
-          <button
-            type="button"
-            onClick={done}
-            disabled={finishing}
-            className="flex items-center gap-2 rounded-lg bg-ceko-accent px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:opacity-60"
-          >
-            {finishing && <Loader2 size={14} className="animate-spin" />}
-            {finishing ? 'Finishing…' : 'Open Klose'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={next}
-            className="rounded-lg bg-ceko-accent px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500"
-          >
-            {step === 'welcome' ? 'Get started' : 'Continue'}
-          </button>
-        )}
-      </footer>
+      </div>
     </div>
   );
 };

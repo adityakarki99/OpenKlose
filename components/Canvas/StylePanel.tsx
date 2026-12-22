@@ -86,7 +86,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
       role="dialog"
       aria-label="Style"
       tabIndex={-1}
-      className="flex max-h-full min-h-0 w-full flex-col rounded-xl border border-app-border bg-app-surface-elevated text-xs text-app-secondary shadow-2xl outline-none"
+      className="flex min-h-0 w-full flex-col text-sm text-app-secondary !outline-none"
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         // Close only this; the canvas would otherwise also deselect the sketch.
@@ -96,15 +96,15 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
       }}
     >
       <div className="flex items-center justify-between gap-2 px-3 pt-3">
-        <h3 className="min-w-0 truncate text-[13px] font-semibold text-app-primary">Style <span className="font-normal text-app-muted">{name}</span></h3>
-        <button type="button" onClick={onClose} aria-label="Close style" className="grid h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary">
-          <X size={13} />
+        <h3 className="min-w-0 truncate text-[15px] font-bold text-app-primary">Style <span className="font-medium text-app-muted">{name}</span></h3>
+        <button type="button" onClick={onClose} aria-label="Close style" className="grid h-7 w-7 place-items-center rounded-md text-app-secondary hover:bg-app-surface-soft hover:text-app-primary">
+          <X size={16} />
         </button>
       </div>
-      {!target && <p className="px-3 pb-3 pt-1 leading-relaxed text-app-muted">Click an element in the preview to change it with your design tokens.</p>}
+      {!target && <p className="px-3 pb-3 pt-1 leading-snug text-app-muted">Click an element in the preview to change it with your design tokens.</p>}
       {target && targets && (
         <>
-          <nav aria-label="Element" className="flex flex-wrap items-center gap-0.5 px-1.5 pb-2 pt-1 font-mono text-[11px]">
+          <nav aria-label="Element" className="flex flex-wrap items-center gap-0.5 px-1.5 pb-2 pt-1 font-mono text-xs">
             {targets.map((t, i) => ({ t, i })).reverse().map(({ t, i }) => (
               <React.Fragment key={i}>
                 {i < targets.length - 1 && <span className="text-app-muted" aria-hidden="true">›</span>}
@@ -113,7 +113,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
                   aria-current={i === index}
                   onClick={() => onIndexChange(i)}
                   title={t.fullClasses || 'No classes'}
-                  className={`min-h-6 rounded px-1.5 ${i === index ? 'bg-blue-500/15 text-blue-400' : 'text-app-muted hover:text-app-primary'}`}
+                  className={`min-h-6 rounded px-1.5 ${i === index ? 'bg-app-point font-semibold text-white' : 'text-app-muted hover:bg-app-surface-soft hover:text-app-primary'}`}
                 >
                   {t.tagName}
                 </button>
@@ -121,11 +121,11 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
             ))}
           </nav>
           {reason && (
-            <div role="alert" className="mx-3 mb-3 flex flex-col gap-2 rounded-lg border border-app-border p-2 leading-relaxed">
+            <div role="alert" className="mx-3 mb-3 flex flex-col gap-2 rounded-lg bg-app-surface-soft p-2.5 leading-snug text-app-primary">
               <p>{reason}</p>
               <button
                 type="button"
-                className="flex items-center gap-1.5 self-start font-medium text-blue-400 hover:underline"
+                className="flex items-center gap-1.5 self-start rounded font-semibold text-app-primary underline underline-offset-2"
                 onClick={() => {
                   const { fullClasses, fullText, index: _index, count: _count, ...element } = target;
                   onComment(element);
@@ -138,7 +138,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
           {start !== null && css !== null && (
             <>
               {target.count > 1 && <p className="px-3 pb-2 leading-relaxed text-app-muted">{target.count} elements look like this. Those drawn by the same line of code change together.</p>}
-              <ul className="flex flex-col overflow-y-auto border-t border-app-border p-1 canvas-scroll">
+              <ul className="flex flex-col overflow-y-auto border-t-[1.5px] border-app-border p-1">
                 {rows.map((row) => {
                   const choices = choicesFor(row, theme);
                   const currentSwatch = choices.find((c) => classFor(row, c) === row.class)?.swatch;
@@ -149,12 +149,12 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
                         type="button"
                         aria-expanded={expanded}
                         onClick={() => setOpenRow(expanded ? null : row.id)}
-                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-app-surface-muted/10"
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-app-surface-soft"
                       >
                         <span className="flex-1">{row.label}</span>
                         {currentSwatch && <span className="h-3 w-3 flex-shrink-0 rounded-full border border-app-border" style={{ backgroundColor: currentSwatch }} />}
                         <span
-                          className={`max-w-32 truncate font-mono text-[11px] ${!row.class ? 'text-app-muted' : row.kind === 'color' && !row.isToken ? 'text-amber-300' : 'text-app-primary'}`}
+                          className={`max-w-32 truncate font-mono text-xs ${!row.class ? 'text-app-muted' : row.kind === 'color' && !row.isToken ? 'text-app-primary underline decoration-dotted underline-offset-2' : 'text-app-primary'}`}
                           title={row.class ? `${row.class}${row.kind === 'color' && !row.isToken ? ': not one of your tokens' : ''}` : undefined}
                         >
                           {row.class ? row.value : 'none'}
@@ -173,8 +173,8 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
                                 aria-pressed={to === row.class}
                                 title={choice.token ? `${to} · ${choice.token}` : to}
                                 onClick={() => change(row, to)}
-                                className={`flex min-w-6 items-center justify-center gap-1.5 rounded-md border px-1.5 py-1 font-mono text-[11px] ${
-                                  to === row.class ? 'border-blue-500 bg-blue-500/15 text-app-primary' : 'border-app-border hover:text-app-primary'
+                                className={`flex min-w-6 items-center justify-center gap-1.5 rounded-md border px-1.5 py-1 font-mono text-xs ${
+                                  to === row.class ? 'border-app-primary bg-app-primary text-app-surface-elevated' : 'border-app-border text-app-primary hover:border-app-border-strong'
                                 }`}
                               >
                                 {choice.swatch && <span className="h-3 w-3 rounded-full border border-app-border" style={{ backgroundColor: choice.swatch }} />}
@@ -183,7 +183,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
                             );
                           })}
                           {row.class && (
-                            <button type="button" onClick={() => change(row, null)} className="rounded-md border border-dashed border-app-border px-1.5 py-1 text-[11px] text-app-muted hover:text-app-primary">
+                            <button type="button" onClick={() => change(row, null)} className="rounded-md border border-dashed border-app-border px-1.5 py-1 text-xs text-app-muted hover:text-app-primary">
                               Remove
                             </button>
                           )}

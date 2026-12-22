@@ -114,7 +114,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     } catch {
       // ignore
     }
-    return '#0f172a';
+    return '#ffffff';
   }, []);
 
   const settleCapture = useCallback((id: unknown, settle: (pending: PendingCapture) => void) => {
@@ -303,15 +303,15 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       />
 
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-red-500 bg-red-50/50 rounded-lg pointer-events-none">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-app-surface-elevated p-4 text-center text-app-primary pointer-events-none">
           <LucideReact.AlertTriangle className="mb-2 w-6 h-6" />
-          <p className="text-sm font-semibold">Render Error</p>
-          <p className="text-xs opacity-75 text-center mt-1">{error}</p>
+          <p className="text-base font-semibold">This sketch didn't draw</p>
+          <p className="mt-1 text-sm text-app-secondary [overflow-wrap:anywhere]">{error}</p>
         </div>
       )}
 
       {!ready && !error && (
-        <div className="absolute inset-0 flex items-center justify-center text-neutral-400 pointer-events-none">
+        <div className="absolute inset-0 flex items-center justify-center text-app-muted pointer-events-none">
           <LucideReact.Loader2 className="w-6 h-6 animate-spin" />
         </div>
       )}

@@ -43,13 +43,13 @@ after(async () => {
 });
 
 /** Three sketches in a row, wider together than the window. */
-async function open({ viewport = { width: 1440, height: 900 }, comments = [] } = {}) {
+async function open({ viewport = { width: 1440, height: 900 }, comments = [], colorScheme = 'light' } = {}) {
   const project = await store.createProject(cwd, 'UI');
   const nodes = [];
   for (const [i, name] of ['Left', 'Middle', 'Right'].entries()) {
     nodes.push(await store.addNode(cwd, project.id, { name, code: CODE, x: 100 + i * 500, y: 100, width: 420, height: 300, comments: i === 0 ? comments : [] }));
   }
-  const page = await browser.newPage({ viewport });
+  const page = await browser.newPage({ viewport, colorScheme });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${origin}/canvas/${project.id}`);
@@ -93,36 +93,72 @@ async function eventually(fn, what, timeout = 8000) {
 
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+/** Opens the ⋯ menu and picks an item. */
+async function fromMenu(page, name) {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
-  test(`a file opens with every sketch in view, clear of the rail and the tray (${viewport.width}px)`, { skip }, async () => {
+  test(`a file opens with every sketch in view, clear of the bars, and a comment opens beside its sketch (${viewport.width}px)`, { skip }, async () => {
     const { page, frame, pick, done } = await open({ viewport });
-    const rail = await page.getByRole('navigation', { name: 'Canvas tools' }).boundingBox();
-    // A narrow window starts with the tray collapsed, and leaves the canvas to the sketches.
-    const trayElement = viewport.width < 1100 ? page.getByRole('region', { name: 'Feedback, collapsed' }) : page.getByRole('complementary', { name: 'Feedback' });
-    const tray = await trayElement.boundingBox();
+    const bar = await page.getByRole('toolbar', { name: 'Canvas tools' }).boundingBox();
+    const header = await page.locator('header').first().boundingBox();
+    const zoom = await page.getByRole('group', { name: 'Zoom' }).boundingBox();
+    assert.ok(!overlap(bar, zoom), 'the bar runs into the zoom control');
     for (const i of [0, 1, 2]) {
       const box = await frame(i).boundingBox();
-      assert.ok(!overlap(box, rail), `sketch ${i} is under the rail`);
-      assert.ok(!overlap(box, tray), `sketch ${i} is under the tray`);
+      for (const [what, other] of Object.entries({ bar, header, zoom })) assert.ok(!overlap(box, other), `sketch ${i} is under the ${what}`);
       assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
     }
-    // Styling the sketch furthest right: the panel covers no sketch, and can be closed.
+    // Styling the sketch furthest right: the panel stays in the window, clear of that sketch, and can be closed.
     await pick(2);
-    const toolbar = await page.getByRole('toolbar', { name: 'Right actions' }).boundingBox();
-    assert.ok(!overlap(toolbar, tray), 'the toolbar runs under the tray');
-    if (viewport.width < 1100) return done();
     await page.keyboard.press('s');
     const panel = await page.getByRole('dialog', { name: 'Style' }).boundingBox();
-    for (const i of [0, 1, 2]) assert.ok(!overlap(await frame(i).boundingBox(), panel), `the Style panel covers sketch ${i}`);
+    assert.ok(!overlap(await frame(2).boundingBox(), panel), 'the Style panel covers the sketch it is about');
+    assert.ok(!overlap(panel, bar) && panel.x >= 0 && panel.x + panel.width <= viewport.width, 'the Style panel is out of view');
     await page.getByRole('button', { name: 'Close style' }).click({ timeout: 2000 });
     assert.equal(await page.getByRole('button', { name: 'Style', exact: true }).evaluate((el) => el === document.activeElement), true, 'focus returns');
     await done();
   });
 }
 
-test('the Style panel also has a place when the tray is collapsed', { skip }, async () => {
+test('at phone width everything in the bars can be reached', { skip }, async () => {
+  const { page, done } = await open({ viewport: { width: 390, height: 844 } });
+  for (const name of ['Back to all Klose files', 'New sketch', 'Comment', 'More']) {
+    // Fails when something else would take the click.
+    await page.getByRole('button', { name, exact: true }).click({ trial: true, timeout: 2000 });
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('button', { name: /^Show comments/ }).click();
+  await page.getByRole('button', { name: 'Close comments' }).click({ timeout: 2000 });
+  await done();
+});
+
+test('one comment after another: point, type, Enter, with the tool still on', { skip }, async () => {
+  const { page, frame, point, stored, done } = await open();
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByText('Click what should change, in any sketch').waitFor();
+  const box = page.locator('#feedback-composer');
+  for (const [i, text] of [[0, 'Make it wider'], [1, 'Make it green']]) {
+    // The first click in a sketch selects it; the next one points into it.
+    await frame(i).click({ position: { x: 90, y: 10 } });
+    await point(i, page.getByRole('button', { name: 'Detach the element' }));
+    assert.ok(!overlap(await page.getByRole('img', { name: 'Element for the next comment' }).boundingBox(), await page.getByRole('dialog', { name: 'New comment' }).boundingBox()), 'the box covers what it is about');
+    await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+    await box.waitFor({ state: 'detached' });
+  }
+  assert.equal(await page.getByRole('button', { name: 'Comment', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: /^Copy 2 new for agent$/ }).waitFor();
+  await eventually(async () => (await stored()).nodes.filter((n) => n.comments?.[0]?.element?.tagName === 'button').length === 2, 'both comments on disk');
+  await done();
+});
+
+test('a sketch can be styled with the comment list open', { skip }, async () => {
   const { page, pick, point, done } = await open();
-  await page.getByRole('button', { name: 'Collapse feedback' }).click();
+  await page.getByRole('button', { name: /^Show comments/ }).click();
   await pick(1);
   await page.getByRole('button', { name: 'Style', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Style' }).getByRole('button', { name: /^Background/ });
@@ -144,6 +180,7 @@ test('a half-written comment survives looking at another sketch, and Escape', { 
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('button', { name: 'Detach the element' }).count(), 0);
   await page.keyboard.press('Escape');
+  assert.equal(await box.count(), 0);
   assert.match(await frame(0).getAttribute('aria-label'), /selected/, 'the sketch is still selected');
   await pick(1);
   assert.equal(await box.inputValue(), '');
@@ -152,7 +189,7 @@ test('a half-written comment survives looking at another sketch, and Escape', { 
   await done();
 });
 
-test('a click leaves nothing to undo; Comment is a switch; Escape leaves the mode first', { skip }, async () => {
+test('a click leaves nothing to undo; Comment is a switch; Escape steps back one thing at a time', { skip }, async () => {
   const { page, frame, pick, done } = await open();
   await pick(0);
   await pick(1);
@@ -163,6 +200,11 @@ test('a click leaves nothing to undo; Comment is a switch; Escape leaves the mod
   await comment.click();
   assert.equal(await comment.getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('c');
+  const box = page.locator('#feedback-composer');
+  await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+  await page.keyboard.press('Escape');
+  await box.waitFor({ state: 'detached' });
+  assert.equal(await comment.getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Escape');
   assert.equal(await comment.getAttribute('aria-pressed'), 'false');
   assert.match(await frame(1).getAttribute('aria-label'), /selected/);
@@ -202,18 +244,40 @@ test('a sketch and its menu work from the keyboard', { skip }, async () => {
 test('a deleted comment comes back from the toast', { skip }, async () => {
   const { page, pick, stored, done } = await open({ comments: [{ id: 'c1', text: 'First', createdAt: 1 }, { id: 'c2', text: 'Second', createdAt: 2 }] });
   await pick(0);
+  await page.getByRole('button', { name: /^Comment 1 on the whole sketch: First/ }).click();
   await page.getByRole('button', { name: 'Delete comment 1' }).click();
   await page.getByText('Deleted the comment.').waitFor();
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
-  await page.getByRole('button', { name: 'Delete comment 2' }).waitFor();
+  await page.getByRole('button', { name: /^Comment 2 on the whole sketch: Second/ }).waitFor();
   await page.getByRole('button', { name: 'All changes saved' }).waitFor();
   assert.deepEqual((await stored()).nodes[0].comments.map((c) => c.id), ['c1', 'c2']);
   await done();
 });
 
+test('a comment on the whole sketch is joined to it, and the tools step back while it is read', { skip }, async () => {
+  const { page, pick, done } = await open({ comments: [{ id: 'c1', text: 'First', createdAt: 1 }, { id: 'c2', text: 'Second', createdAt: 2 }] });
+  await pick(0);
+  await page.getByRole('group', { name: 'Frame size' }).waitFor();
+  const pin = page.getByRole('button', { name: /^Comment 2 on the whole sketch/ });
+  await pin.click();
+  const slip = page.getByRole('dialog', { name: 'Comment 2' });
+  const line = page.getByTestId('slip-line').locator('polyline');
+  await line.waitFor({ state: 'attached' });
+  const [pinBox, slipBox, lineBox] = [await pin.boundingBox(), await slip.boundingBox(), await line.boundingBox()];
+  const near = (a, b) => Math.abs(a - b) <= 3;
+  assert.ok(near(lineBox.x, pinBox.x + pinBox.width) && near(lineBox.x + lineBox.width, slipBox.x), 'from the pin to the box');
+  assert.ok(near(lineBox.y, pinBox.y + pinBox.height / 2), 'level with the pin');
+  assert.equal(await page.getByRole('group', { name: 'Frame size' }).count(), 0);
+  assert.equal(await page.getByRole('toolbar', { name: / actions$/ }).count(), 0);
+  await page.keyboard.press('Escape');
+  await slip.waitFor({ state: 'detached' });
+  await page.getByRole('group', { name: 'Frame size' }).waitFor();
+  await done();
+});
+
 test('project context is saved as it is typed, and Escape closes it', { skip }, async () => {
   const { page, stored, done } = await open();
-  await page.getByRole('button', { name: /^Project context/ }).click();
+  await fromMenu(page, 'Project context');
   await page.keyboard.type('For accountants');
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('dialog', { name: 'Project context' }).count(), 0);
@@ -244,17 +308,14 @@ test('a failed save says so, stays up, and clears once it works', { skip }, asyn
   await done();
 });
 
-test('switching the theme repaints the previews, and light chips are readable', { skip }, async () => {
-  const { page, nodes, preview, stored, done } = await open();
-  const project = await stored();
-  await store.updateNode(cwd, project.id, nodes[1].id, { step: 2, state: 'error' });
-  await page.getByText('2 · error').waitFor();
+test('the theme follows the system until one is picked, and switching repaints the previews', { skip }, async () => {
+  const { page, preview, done } = await open({ colorScheme: 'dark' });
   const surface = () => preview(0).locator('body').evaluate(() => [document.documentElement, document.body].map((el) => getComputedStyle(el).backgroundColor).find((c) => c !== 'rgba(0, 0, 0, 0)'));
   const dark = await surface();
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  assert.notEqual(dark, 'rgb(255, 255, 255)');
+  await fromMenu(page, 'Switch to light mode');
   await eventually(async () => (await surface()) === 'rgb(255, 255, 255)', 'white previews');
-  assert.equal(await page.getByText('2 · error').evaluate((el) => getComputedStyle(el).color), 'rgb(3, 105, 161)');
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await fromMenu(page, 'Switch to dark mode');
   await eventually(async () => (await surface()) === dark, 'dark previews again');
   await done();
 });
@@ -268,4 +329,15 @@ test('a file that will not open says why and offers another try', { skip }, asyn
   await page.getByRole('button', { name: 'All files' }).click();
   await page.waitForURL('**/projects');
   await page.close();
+});
+
+test('exporting to the repo is named apart from saving, and says when it is done', { skip }, async () => {
+  const { page, stored, done } = await open();
+  await page.getByRole('button', { name: 'All changes saved' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Use MCP' }).count(), 0, 'no button for what is not built');
+  await page.getByRole('button', { name: /^Export to repo/ }).click();
+  await page.getByText(/^Exported · \d+ files$/).waitFor();
+  const { dir } = (await stored()).savedToRepo;
+  assert.ok(existsSync(path.join(cwd, dir, 'README.md')));
+  await done();
 });

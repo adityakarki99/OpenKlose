@@ -164,13 +164,22 @@ async function handleCapture(id: unknown, scale: unknown) {
   }
 }
 
+// The element just clicked: the canvas marks it from then on, so the hover outline stays off it.
+let clicked: HTMLElement | null = null;
+
 document.addEventListener('mousemove', (event) => {
   if (!inspecting) return;
   const target = event.target as HTMLElement | null;
-  if (!target || target === highlight || target.parentNode === highlight) return;
+  if (!target || target === clicked || target === highlight || target.parentNode === highlight) return;
+  clicked = null;
   const rect = target.getBoundingClientRect();
   highlightLabel.textContent = target.tagName.toLowerCase();
   Object.assign(highlight.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, display: 'block' });
+});
+
+document.documentElement.addEventListener('mouseleave', () => {
+  highlight.style.display = 'none';
+  clicked = null;
 });
 
 document.addEventListener('click', (event) => {
@@ -179,6 +188,8 @@ document.addEventListener('click', (event) => {
   event.stopPropagation();
   const target = event.target as HTMLElement | null;
   if (!target || target === highlight || target.parentNode === highlight) return;
+  clicked = target;
+  highlight.style.display = 'none';
   post({ type: 'select', info: elementInfo(target), targets: styleTargets(target, rootElement as HTMLElement) });
 }, true);
 

@@ -469,6 +469,38 @@ More ways people use it:
 
 ## Features
 
+### Your app's real pages, safely
+
+Press **Pages** in the bar. Klose starts your own app (Vite or Next.js) and puts any page of it on the
+board, live: click through it, fill in its forms, point at something and say "make this better".
+
+It runs on a **stage**: whatever the app reaches for outside itself (its API, its login, email,
+payments) is answered by stand-ins from `klose.stage/stage.json`, which your agent writes and you can
+read. Requests nobody answers are refused and listed, so nothing real is changed or sent while you
+play with it. Lists in the stand-in data behave like an API: create something and it is there on the
+next page. The same page can be shown in another state, such as empty or signed out.
+
+The stage runs your code on your machine, just as `npm run dev` does. It keeps the app's requests to
+other machines in; a program on your own machine, such as a local database, can still be reached.
+
+### Flows: read, recorded or described
+
+- **Read from the code.** `klose map` lays the pages out in the order one gets to them. Select one and
+  arrows show where it leads and what is pressed to get there.
+- **Recorded.** Select a page, press **Record a flow** and use the app. Every screen becomes a linked
+  card with a picture; **Live** plays the steps up to it again, in the real app. What is typed into
+  password and card fields is never kept.
+- **Described.** `/klose-flow` turns a description into frames for every step and state, and checks
+  them against the pages and links that exist.
+
+### Versions side by side, and an agent that answers
+
+Ask for options and they come as **tabs on the same card**: flip through A, B and C, comment on any of
+them, keep one. On something that is built already, the one you pick goes to your agent to build.
+
+The agent can also leave comments of its own, on the element it changed, saying what and why. Answer
+right there; your answer goes back with the next **Copy for agent**.
+
 ### Change styles with your tokens
 
 Small visual changes don't need the agent. Press **Style** in the bar at the bottom (or **S**) and
@@ -680,6 +712,11 @@ klose harness auto [on|off]                       Real components on built cards
 klose harness sketches [real|sandbox]             Draw sketches with your own bundler and real imports (the default), or only in the sandbox
 klose harness accept <project> [<id>|--all]       Let a sketch whose code came from elsewhere (a shared canvas, a pulled file) run in your app
 klose harness init | sync                         Set the harness up by hand, or regenerate its component registry and sketch files
+klose comment add <id> <nodeId> "<text>" [--on="<its text>"]   A comment by the agent, on an element or the whole sketch
+klose comment reply <id> <nodeId> <commentId> "<text>"   Answer a comment without resolving it
+klose variant add|update|remove|list|keep|built <id> <nodeId> …   Versions of a design as tabs on its card
+klose stage up | status | down | reset            Run the real app for the canvas with stand-ins (klose.stage/stage.json)
+klose stage requests [--refused]                  What the app asked for and who answered; --refused: what still needs a stand-in
 klose routes [--json]                             List the app's routes (expo-router, Next.js, React Router)
 klose map [--dev-server=URL] [--param id=42]      Put every page on the canvas as a live card; /klose-map adds each route's states
 klose project list                                List projects
@@ -698,6 +735,9 @@ klose resolve <id> <nodeId> [commentId...] [--note=…]   Mark comments addresse
 klose flow create "<name>" @plan.json             Lay a user flow out: one sketch per step and state, steps left to right
 klose flow status <project> [--json]              Each frame's approval, open comments and built file; what is ready to build, what is blocked
 klose flow approve|unapprove <project> <nodeId|step:state>... | --all   Record (or take back) the user's approval from the terminal
+klose flow links [<page> [<page>]] [--json]       How the app's pages lead to each other, read off its source
+klose flow check <project> [--json]               Whether a flow's steps and the ways between them exist in the app
+klose flow recorded [<project>] [--json]          The flows recorded on the canvas: every screen and what was done on it
 klose share <id> [--host=<url>]                   Put the project at a link the user opens anywhere (for an agent
                                                   the user's browser can't reach); the project then syncs on its own
 klose share list | pull | push | join <link> | leave <id>   The shares of this checkout, one sync round, attach a link made elsewhere

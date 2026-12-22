@@ -58,8 +58,8 @@ const recorded = () => {
 test('the cards of a recording can be stored', () => {
   const nodes = recorded();
   assert.deepEqual(nodes.map((n) => [n.name, n.url, n.route, n.x, n.y]), [
-    ['Events', 'http://localhost:5173/events', undefined, 100, 1420],
-    ['/events/new', 'http://localhost:5173/events/new?x=1#top', '/events/new', 1540, 1420],
+    ['Events', 'http://localhost:5173/events', undefined, 100, 1500],
+    ['/events/new', 'http://localhost:5173/events/new?x=1#top', '/events/new', 1540, 1500],
   ]);
   for (const n of nodes) assert.equal(liveNodeProblem(n), null);
   assert.deepEqual(recordingsOf(nodes).map((f) => [f.name, f.frames.length]), [['Add an event', 2]]);

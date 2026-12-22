@@ -109,7 +109,7 @@ export function screensOf(events, last) {
 
 export const FLOW_GAP = 160;
 /** Above a recording: its name and the words on its arrows, still readable with the whole row in view. */
-const ROOM_ABOVE = 480;
+const ROOM_ABOVE = 560;
 
 /** Where a recording goes: under everything that is on the canvas, from where its page stands. */
 export function flowPlace(nodes, source) {
@@ -123,8 +123,11 @@ export function flowPlace(nodes, source) {
 export function recordedNodes({ screens, source, name, at, newId, routeOf = (/** @type {string} */ _path) => /** @type {string | null} */ (null), now = Date.now() }) {
   const flow = newId();
   const base = new URL(source.url).origin;
-  // A page keeps its heading while its parts change: such a screen is called after what led to it.
-  const names = screens.map((screen, i) => (i && screen.heading === screens[i - 1].heading && screens[i - 1].leaves) || screen.heading);
+  // A heading can stay while the page's parts change, or stand on several pages: such a screen is called after what led to it.
+  const names = screens.map((screen, i) => {
+    const taken = screen.heading === screens[i - 1]?.heading || screens.slice(0, i).some((s) => s.heading === screen.heading && s.path !== screen.path);
+    return (taken && screens[i - 1].leaves) || screen.heading;
+  });
   return screens.map((screen, i) => {
     const pathname = screen.path.replace(/[?#].*$/, '');
     const route = routeOf(pathname);

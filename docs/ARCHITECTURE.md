@@ -51,6 +51,8 @@ server/theme.js        Extracts the repo's design tokens for the preview sandbox
 server/scanner.js      Indexes the repo's real components
 server/nextApp.js      Next.js for the harness: where routes go, and whether a component would compile into one
 server/routes.js       Finds the app's routes and plans the app-map cards (`klose routes`, `klose map`)
+server/stage*.js       The stage: the real app with stand-ins (see The Stage)
+server/flowGraph.js    How the app's pages lead to each other, read off its source
 server/hub.js          The hub: one server for every repo, found from Claude Code's session files
 server/setup.js        First-run setup for the hub (`klose setup`, the /welcome page)
 server/tray.js         Builds the macOS menu bar app; its start-at-login LaunchAgent
@@ -363,6 +365,10 @@ The guards live in `lib/bridgeProtocol.js` (types in `lib/bridgeProtocol.d.ts`).
 | page → canvas | `pins { pins }` | Where each is (`PinPosition[]`, in the page's pixels). |
 | canvas → page | `capture { id, scale }` | Take a screenshot inside the page. |
 | page → canvas | `captured { id, dataUrl \| message }` | The PNG, or why not. |
+| canvas → page | `record { value }` | Start or stop recording what is done in the page. |
+| page → canvas | `recorded { … }` | One thing done, or the screen it led to. |
+| canvas → page | `act { id, step }` | Do a recorded step again. Only on the stage. |
+| page → canvas | `acted { id, … }` | It is done, or the element isn't there. |
 | page → canvas | `contentSize { width, height }` | The page's size, for fitting the card. |
 
 A bridged card behaves like a sketch card: element comments, pins, "fit to content" and screenshots. When the
@@ -511,7 +517,7 @@ the canvas. It imports only `node:fs` and `storeCore.js`.
   and the harness route (`harnessPath`, default `/__klose`) are left out.
 - **Plan.** `planMap({ routes, nodes, devServer, params })` is pure: it returns the cards to add (one `url` card per
   page route, `url = devServer + path`, laid out below whatever the project already holds, a band per first path
-  segment), the routes already on the canvas, the routes that have cards but no longer exist (reported, never
+  segment; on an empty canvas in columns by how many links away from the start a page is), the routes already on the canvas, the routes that have cards but no longer exist (reported, never
   deleted), and the dynamic routes still waiting for a `--param`. A card is matched on its `route` field, so
   running it again never moves or rewrites one; the only write to an existing card is giving a frameless one its
   `url` once its params have values.
@@ -519,6 +525,57 @@ the canvas. It imports only `node:fs` and `storeCore.js`.
   store): the route pattern a card shows, and a short label for the state it shows. The route's own card has no
   `state`; the `/klose-map` skill has the agent read each route's file and add one card per real state beside it
   (through the harness with `props`, a live `url`, or a `code` restatement). The frame header shows both as a chip.
+
+## The Stage (`klose stage`)
+
+The repo's real app, run for the canvas with everything it reaches for outside itself answered by stand-ins.
+`klose stage up` (or **Start** in the canvas's Pages panel) starts one background process per repo: a small proxy
+on the port in `klose.stage/stage.json`, and behind it the app's own dev server on a free one.
+
+| File | What it does |
+|---|---|
+| `server/stageCore.js` | Pure: checks `stage.json`, holds the worlds, answers requests, reads worlds out of host names |
+| `server/stage.js` | The process: starts the dev server, forwards to it, answers `/__klose/*`, keeps the request log |
+| `server/stagePage.js` | First script in every page: sends requests for other hosts to the proxy, starts the world's storage, holds back links that leave |
+| `server/stagePreload.cjs` | Preloaded into the dev server's Node process: the same for `fetch`, `http(s)` and sockets on the server side |
+| `server/stageVite.mjs` | The repo's own Vite with its `vite.config`, plus stand-in modules, minus its `proxy` to a real backend |
+
+- **Worlds.** A world is one set of stand-in data as it stands now, addressed by host name:
+  `w-<id>.s-<state>.localhost:<port>`. The pages on a canvas share one, as they do in the app; every state and
+  every recorded flow has its own. `*.localhost` gives each its own origin, so storage and cookies are apart too.
+- **What an answer comes from**, first match wins: a function in the `answers` file, an entry in `requests` (the
+  closest pattern), a list in `data`. Then the app itself, for its own host; a host in `allow`; otherwise 501, and
+  the request is listed by `klose stage requests --refused`.
+- **Login.** `localStorage` and `sessionStorage` are filled before the app's first script; `cookies` are there from
+  the first request, so a page drawn on the server sees them. Cookies are rewritten `SameSite=None; Secure;
+  Partitioned`, because the app sits in a frame of another site.
+- **What keeps requests in.** In the page, the rerouting above and a `Content-Security-Policy` for what gets past
+  it. On the server, the preload, which refuses connections to other machines. Programs on the same machine can
+  still be reached: a local database has to be swapped with `modules`.
+- **The bridge** is added to every page, so pointing, pins and recording work without a script tag.
+
+## How Pages Lead to Each Other, and Recorded Flows
+
+- **`server/flowGraph.js`** reads `{ routes, links, unread }` off the source without running it: links, `navigate`
+  and `router.push`, redirects, form actions, through the components a page renders. A link in a shared menu is
+  marked `menu`. **`server/links.js`** (pure) works on the result: `matchRoute`, `pathBetween`, `depths` (the map's
+  layout) and `checkFlow` (a designed flow held against the code). The canvas gets it from `GET /api/flow-graph`.
+- **Recording.** `preview/recorder.ts` runs in the page, through the bridge. It reports each press, choice and
+  finished piece of typing with the element's label, and never the value of a password, one-time code or card field.
+  The canvas takes a picture per screen; `server/recording.js` turns the events into cards.
+- **`recorded`** on a node is `{ flow, name, at, start, steps, leaves? }`: which flow, which screen of it, where it
+  started and every step up to this screen. **Live** on such a card resets its own world, opens `start` and plays
+  the steps, waiting for the page to settle after each; if an element isn't there it stops and says at which step.
+  Playback is accepted by the bridge only on the stage: on an ordinary dev server it would press real buttons.
+
+## Versions and the Agent's Comments
+
+- **`server/variants.js`** (pure): `node.variants` is a list of `{ id, name?, note?, code, exportName?, chosen?, … }`.
+  A version is drawn as a sketch of its own (`variantNode`, id `<node>--<variant>`), so the sandbox, the bundler and
+  the trust record treat it like any other code. Keeping one replaces a sketch's code; on what is real already
+  (`isReal`) it is marked `chosen` and handed to the agent, and goes with `klose variant built`.
+- **`server/thread.js`** (pure): a comment has `by: 'agent'` when the agent made it, and `replies`. It is feedback
+  only while the last word is the user's (`isFeedback`). `mergeShared` merges replies by id.
 
 ## Local Server
 
@@ -593,7 +650,7 @@ frame before anything is built.
   once; `planNodes` places the frames, one column per step, states stacked, from the default frame
   size; `flowStatus` reports each frame, `ready` (approved, not built, no open comments) and
   `blocked` (with the reason).
-- **CLI.** `klose flow create "<name>" @plan.json`, `flow status <project>`,
+- **CLI.** `klose flow links`, `flow check` and `flow recorded` read the app (below), `flow create "<name>" @plan.json`, `flow status <project>`,
   `flow approve|unapprove <project> <nodeId|step:state>… | --all`. A project is named by id or exact
   name.
 - **Canvas.** A frame with `step` shows a `2 · error` chip and an Approve / Changes control in its

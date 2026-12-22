@@ -200,3 +200,18 @@ test('a flow is recorded by using the app, laid out as pictures, and played back
   await last.frameLocator('iframe').getByRole('heading', { name: 'Garden party' }).waitFor({ timeout: 20000 });
   await page.close();
 });
+
+test('playback stops, and says where, when the page has nothing like what was pressed', { skip }, async () => {
+  const step = (label) => ({ kind: 'click', element: { tagName: 'button', text: label, classes: '', path: 'button' }, label });
+  const { page, cards: [card], frames: [app] } = await open({
+    name: 'Gone',
+    snapshot: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    recorded: { flow: 'f1', name: 'Old flow', at: 3, start: `${stage.url}/`, steps: [step('New event'), step('Invite everyone')] },
+  });
+  await select(card);
+  await card.getByRole('button', { name: 'Live' }).click();
+  await card.locator('[data-replay="stopped"]').waitFor({ timeout: 20000 });
+  assert.match(await card.locator('[data-replay]').innerText(), /Invite everyone/);
+  await app.getByRole('heading', { name: 'New event' }).waitFor();
+  await page.close();
+});

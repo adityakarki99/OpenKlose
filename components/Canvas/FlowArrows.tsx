@@ -40,7 +40,7 @@ export const FlowArrows: React.FC<{ nodes: ComponentNode[]; graph: FlowGraph | n
         const from = byId.get(arrow.from)!;
         const to = byId.get(arrow.to)!;
         // Between two cards side by side there is only the gap to write in; when that is too small on screen, the words stand over it.
-        const inGap = !line.across || line.length * zoom >= 110;
+        const inGap = !line.across || line.length * zoom >= 90;
         const step = Math.abs(to.x + to.width / 2 - from.x - from.width / 2);
         if (!inGap && step * zoom < 60) return null;
         return (
@@ -53,7 +53,8 @@ export const FlowArrows: React.FC<{ nodes: ComponentNode[]; graph: FlowGraph | n
               width: 'max-content',
               maxWidth: !line.across ? 220 / zoom : inGap ? line.length - 2.6 * head : step - 8 / zoom,
               fontSize: 13 / zoom,
-              transform: !line.across ? 'translate(-50%, -50%)' : `translate(-50%, calc(-100% - ${(inGap ? 6 : 5) / zoom}px))`,
+              // Left of the selected card, above the arrow, is where its size panel stands.
+              transform: !line.across ? 'translate(-50%, -50%)' : inGap && arrow.to === selectedId ? `translate(-50%, ${8 / zoom}px)` : `translate(-50%, calc(-100% - ${(inGap ? 6 : 5) / zoom}px))`,
             }}
           >
             {arrow.label}

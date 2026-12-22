@@ -27,6 +27,18 @@ of work.
   restate them. Read how the app already does navigation, data fetching and form errors too, since
   you will be wiring the steps together later.
 
+- **Find out how the app already leads there**, before you write any steps:
+
+  ```
+  npx klose flow links                  # every page, what is pressed on it, where that leads, and the file
+  npx klose flow links /events /venues  # the shortest way from one to the other
+  npx klose flow recorded               # flows the user recorded by using the app: screens, and what they did
+  ```
+
+  A flow the user describes usually starts on a page that exists and passes through others. Name those
+  steps after the real pages and design only what is new or changes. When they say "the flow I
+  recorded", that recording is the brief.
+
 ## 2. Enumerate the steps and their real states
 
 Write the flow down as steps, in the order the user meets them. Then, for every step, list the
@@ -64,6 +76,7 @@ repo's tokens.
   "steps": [
     {
       "name": "Enter email",
+      "route": "/sign-up",
       "description": "Email field and continue button. Reuses TextField and Button.",
       "states": [
         { "state": "default", "code": "export default function EnterEmail() { ... }" },
@@ -83,6 +96,18 @@ repo's tokens.
 ```
 npx klose flow create "Sign-up flow" @/tmp/flow.json
 ```
+
+`route` is the page the step is on, an existing one or the one you propose. With it, check the flow
+against the code before you show it:
+
+```
+npx klose flow check <project>
+```
+
+It says for each step whether its page exists, and for each step to the next what leads there, that
+only a way round does, or that nothing does. Each gap is either a link to be built, which belongs in
+the plan and in what you tell the user, or a mistake in your steps. It reads the source and can miss
+an address that is put together at run time, so look before you call something missing.
 
 It reports every problem with the plan at once and creates nothing until the plan is valid. A state
 can also carry `name`, `description`, `width` and `height` (a phone-sized frame, say). The command

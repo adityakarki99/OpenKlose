@@ -322,6 +322,12 @@ A frame with a 40px header and the preview below. The header holds the name, sma
 
 The preview belongs to the person's project. It runs in its own frame with that project's tokens. Klose sets only the background colour behind it and, while a tool is on, a red outline and name on the element under the pointer. App fonts, classes and colours stay outside.
 
+### Versions
+A row of tabs between a sketch's header and its preview: the letter in bold, then the name, with the same 3px yellow underline as the page tabs. The note about the open version stands below in soft ink. At the right is one plain button, "Keep this one", or "Build this one" on what is already in the repo. It is not yellow: flipping is the point here. A chosen version has a tick. The strip is sized with the screen, not the canvas, so it can be read at any zoom.
+
+### Flows
+Arrows between cards are ink, 2px on screen at any zoom, with an open head. The words on one say what was pressed. A dashed arrow leads into the selected page, a solid one out of it. Between recorded screens all arrows show; between pages of the app only the selected one's do, or the board would be a net. While a flow is recorded, the bar at the bottom becomes its own: what is happening, the flow's name, a yellow "Save flow" and a quiet "Discard". Tabs, pins and handles go until it is saved.
+
 ### Comment Slip
 The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px for Style, joined to its element by the red line. From the top: the element's name on red in mono, a close button, the comment field, then a yellow "Add comment" and a plain "Style". For a comment on a whole sketch, the sketch's name takes the tag's place. Escape first lets go of the element, then closes the box.
 
@@ -329,6 +335,7 @@ The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px 
 Numbers match the comment list and the text copied for the agent.
 - **New:** filled with ink.
 - **Sent to the agent:** box fill with an ink edge and number.
+- **The agent's, waiting for the user:** yellow with ink. It is their turn.
 - **Being read, or hovered:** red with white.
 
 A pin sits at the top right of its element. A comment with no element to sit on hangs its pin on the sketch's right edge. `lib/pinLayout.js` moves pins apart so each can be clicked.

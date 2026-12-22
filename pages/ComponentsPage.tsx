@@ -152,7 +152,7 @@ const LivePreview: React.FC<{ component: RepoComponent; source: string | null }>
     return (
       <div className="flex items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-3 text-xs text-app-subtle">
         <EyeOff size={14} className="flex-shrink-0" />
-        Not previewable in isolation — this file imports repo-local modules that only resolve inside your app.
+        Not previewable in isolation: this file imports modules that only resolve inside your app.
       </div>
     );
   }

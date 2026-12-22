@@ -16,7 +16,7 @@ import { KLOSE_GITIGNORE, isValidId } from '../server/storeCore.js';
 import { flowStatus, isFlowNode, planNodes, planProblems } from '../server/flow.js';
 import { randomUUID } from 'node:crypto';
 import { exportProject } from '../server/export.js';
-import { HarnessError, acceptPendingSketches, ensureHarness, initHarness, loadHarnessConfig, pendingSketches, readAllProjects, syncRegistry, takeAutoSetupNotices } from '../server/harness.js';
+import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, initHarness, loadHarnessConfig, pendingSketches, readAllProjects, syncRegistry, takeAutoSetupNotices, takeHarnessProblems } from '../server/harness.js';
 import { harnessSetting, sketchSetting, writeSettings } from '../server/settings.js';
 import * as share from '../server/share.js';
 import { DEFAULT_MAP_PROJECT, defaultDevServer, detectRouters, discoverRoutes, harnessPathOf, planMap } from '../server/routes.js';
@@ -138,7 +138,7 @@ to delete. Run /klose-map to have your agent add each route's states.`,
 
 Lets the canvas render the real component behind a built card, and a sketch
 with its real imports, inside your app's own providers, through your dev
-server (Expo with expo-router, and Vite + React apps).
+server (Expo with expo-router, Next.js, and Vite + React apps).
 
 It is on by default: "klose init", and the first card marked built, set it up
 without being asked, and say which files they wrote.
@@ -162,7 +162,9 @@ without being asked, and say which files they wrote.
          Without a sketch id, lists the sketches waiting.
   init   Writes klose.config.json (if missing), klose.harness.tsx, the
          generated klose.registry.ts and the page your dev server serves:
-         with expo-router the route app/__klose.tsx, with Vite __klose.html.
+         with expo-router the route app/__klose.tsx, with Vite __klose.html,
+         with Next.js a page per component under app/klose-harness/ (or
+         pages/), which answers 404 in a production build.
          Safe to run again: files you have edited are left alone unless you
          pass --force. An Expo project without expo-router needs this run by
          hand, because the route has to be added to your navigator.
@@ -170,8 +172,11 @@ without being asked, and say which files they wrote.
          (builtFilePath + exportName), the "components" list in
          klose.config.json and the sketch files, which it also brings up to
          date. It also runs by itself whenever a card or a sketch changes.
+         In a Next.js app one page that doesn't compile stops every page in
+         development, so a card with a broken import is left out, and sync
+         says why.
 
-klose.config.json: { "framework": "expo" | "vite", "devServer":
+klose.config.json: { "framework": "expo" | "vite" | "next", "devServer":
 "http://localhost:8081", "harnessPath": "/__klose", "providers":
 "src/Providers.tsx" }. devServer must be on localhost. Add "props" to a card
 (klose project update-node) to show a component in a given state.`,
@@ -1430,6 +1435,9 @@ function reportAutoSetup() {
         `through ${setup.config.devServer}. To turn this off: klose harness auto off\n`
     );
   }
+  for (const { id, name, problem } of takeHarnessProblems()) {
+    process.stderr.write(`klose: "${name || 'Untitled sketch'}" (${id}) is not drawn by your dev server: ${problem}. Fix that and it will be.\n`);
+  }
 }
 
 async function cmdHarness(args) {
@@ -1522,11 +1530,14 @@ async function cmdHarness(args) {
       return;
     }
     if (sub === 'sync') {
-      const { result, keys, sketches } = await syncRegistry(root, await readAllProjects(store, root), { force });
-      if (json) return printJson({ result, components: keys, sketches });
+      const projects = await readAllProjects(store, root);
+      const { result, keys, sketches, pages, blocked } = await syncRegistry(root, projects, { force });
+      const left = blockedCards(projects, await loadHarnessConfig(root), blocked);
+      if (json) return printJson({ result, components: keys, sketches, pages, blocked: left });
       console.log(`${result}: klose.registry.ts (${keys.length} component${keys.length === 1 ? '' : 's'}${sketches.keys.length ? `, ${sketches.keys.length} of them sketches` : ''})`);
       if (result === 'skipped') console.log('klose.registry.ts was edited by hand and left alone. Use --force to regenerate it.');
-      for (const f of sketches.files) if (f.result !== 'unchanged') console.log(`${f.result.padEnd(9)} ${f.file}`);
+      for (const f of [...sketches.files, ...pages]) if (f.result !== 'unchanged') console.log(`${f.result.padEnd(9)} ${f.file}`);
+      for (const [id, why] of Object.entries(left)) console.log(`left out  ${id}: ${why}`);
       if (sketches.pending.length) console.log(`${plural(sketches.pending.length, 'sketch', 'sketches')} waiting to be accepted (klose harness accept <project>).`);
       return;
     }

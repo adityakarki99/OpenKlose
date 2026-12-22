@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { badRequest } from './errors.js';
 import { SKETCH_MARKER } from './export.js';
+import { GENERATED_HEADER } from './harnessCore.js';
 // Shared with the theme reader and the hosted canvas (see themeParse.js).
 import { IGNORED_DIRS } from './themeParse.js';
 
@@ -28,9 +29,30 @@ const RE_FUNC = /^\s*export\s+(default\s+)?function\s+([A-Z][A-Za-z0-9_]*)\s*[<(
 // export const Name = ...   |   export const Name: React.FC = ...
 const RE_CONST = /^\s*export\s+const\s+([A-Z][A-Za-z0-9_]*)\s*[:=]/;
 // export default class Name  |  export class Name
-const RE_CLASS = /^\s*export\s+(default\s+)?class\s+([A-Z][A-Za-z0-9_]*)/;
+const RE_CLASS = /^\s*export\s+(default\s+)?class\s+([A-Z][A-Za-z0-9_]*)([^{]*)/;
 // export default Name;   (default export of an identifier declared elsewhere)
 const RE_DEFAULT_IDENT = /^\s*export\s+default\s+([A-Z][A-Za-z0-9_]*)\s*;?\s*$/;
+
+// DRAFT_PIN_ID: a constant. FAQ and QRCode are left alone, they may be components.
+const RE_CONSTANT_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
+// Values nothing can render: a number, a string, a list, a plain object, a
+// regular expression, `new X()`, a context. Whatever else a const is set to
+// (an arrow function, memo(), forwardRef(), styled.div, an alias) may be one.
+const RE_PLAIN_VALUE = /^(?:[-+]?[\d.]|["'`[{/]|(?:new|true|false|null|undefined|typeof|void)\b|(?:React\.)?createContext\b|(?:Symbol|Number|String|Boolean|BigInt|process\.env|Object\.(?:freeze|keys|entries|values|fromEntries))\b)/;
+
+/** What an exported const is set to, from its declaration's position in the source, past any type annotation. */
+function initializerAt(source, from) {
+  let depth = 0;
+  for (let i = from; i < Math.min(source.length, from + 4000); i++) {
+    const ch = source[i];
+    if ('({[<'.includes(ch)) depth++;
+    else if (')}]'.includes(ch) || (ch === '>' && source[i - 1] !== '=')) depth--;
+    else if (ch === '=' && source[i + 1] !== '>' && depth === 0) {
+      return source.slice(i + 1, i + 400).replace(/^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)+/, '');
+    }
+  }
+  return '';
+}
 
 function looksLikeComponentFile(source) {
   // Cheap JSX/React signal so we skip plain .ts utilities that happen to be .tsx.
@@ -157,20 +179,32 @@ function categoryFor(relPath) {
 function parseFile(relPath, source) {
   // A sketch saved into the repo by `klose project export` is a picture of a
   // component, not one the app can import — listing it would invite reuse.
-  if (source.slice(0, 400).includes(SKETCH_MARKER)) return [];
+  // The same goes for the files the component harness writes.
+  if (source.slice(0, 400).includes(SKETCH_MARKER) || source.startsWith(GENERATED_HEADER)) return [];
   if (!looksLikeComponentFile(source)) return [];
   const lines = source.split('\n');
   const found = new Map(); // name -> component
   const importPath = relPath.replace(/\.(tsx|jsx)$/, '');
   const previewable = !hasRelativeImports(source);
 
+  let offset = 0;
   lines.forEach((line, i) => {
+    const start = offset;
+    offset += line.length + 1;
     let name = null;
     let isDefault = false;
     let m;
     if ((m = line.match(RE_FUNC))) { name = m[2]; isDefault = !!m[1]; }
-    else if ((m = line.match(RE_CONST))) { name = m[1]; }
-    else if ((m = line.match(RE_CLASS))) { name = m[2]; isDefault = !!m[1]; }
+    else if ((m = line.match(RE_CONST))) {
+      if (RE_CONSTANT_NAME.test(m[1]) || RE_PLAIN_VALUE.test(initializerAt(source, start + m[0].length - 1))) return;
+      name = m[1];
+    }
+    else if ((m = line.match(RE_CLASS))) {
+      // A class is a component when it extends one; an error or a store is not.
+      if (!/\bextends\s+[\w$.]*Component\b/.test(m[3])) return;
+      name = m[2];
+      isDefault = !!m[1];
+    }
     else if ((m = line.match(RE_DEFAULT_IDENT))) { name = m[1]; isDefault = true; }
     if (!name) return;
 

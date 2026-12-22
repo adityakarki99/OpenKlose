@@ -21,7 +21,7 @@ function sendJevError(res, err) {
 import { HttpError } from './errors.js';
 import { addRepoFolder, finishSetup, installGlobalSkills, resetSetup, setupState } from './setup.js';
 import { classifyProject, lintNode, triageProject } from './insights.js';
-import { HarnessError, acceptPendingSketches, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys } from './harness.js';
+import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys, settlePages, syncRegistry } from './harness.js';
 import { HARNESS_SETTINGS, SKETCH_SETTINGS, harnessSetting, sketchSetting, writeSettings } from './settings.js';
 
 const MIME = {
@@ -234,7 +234,13 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
       try {
         const config = await loadHarnessConfig(root);
         if (!config) return info;
-        return { ...info, config, registry: await readRegistryKeys(root), pendingSketches: await pendingSketches(root, await readAllProjects(store, root), config) };
+        const projects = await readAllProjects(store, root);
+        // In a Next.js repo a card's page is checked again before it is framed:
+        // a component moved since the last sync would break the whole dev server.
+        const { blocked, pages } = config.framework === 'next' ? await syncRegistry(root, projects) : {};
+        if (pages) await settlePages(root, pages);
+        const registry = (await readRegistryKeys(root)).filter((key) => !blocked?.[key]);
+        return { ...info, config, registry, pendingSketches: await pendingSketches(root, projects, config), ...(blocked ? { blockedCards: blockedCards(projects, config, blocked) } : {}) };
       } catch (err) {
         if (!(err instanceof HarnessError)) throw err;
         return { ...info, error: err.message };

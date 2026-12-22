@@ -294,7 +294,8 @@ export async function discoverRoutes(root, { harnessPath = '/__klose', routers }
   if (using.includes('react-router')) all.push(...(await reactRouterRoutes(root)));
   const seen = new Set();
   return all
-    .filter((r) => r.path !== harnessPath)
+    // Next.js has a harness page per component, below the harness path.
+    .filter((r) => r.path !== harnessPath && !r.path.startsWith(`${harnessPath}/`))
     .filter((r) => {
       // One page per address (home.tsx and home.web.tsx, a parent route and its index child).
       const key = `${r.framework} ${r.kind} ${r.path}${r.kind === 'page' ? '' : ` ${r.file}`}`;

@@ -48,7 +48,7 @@ test('config validation', () => {
     null,
     [],
     { devServer: 'http://localhost:8081' },
-    { framework: 'next', devServer: 'http://localhost:8081' },
+    { framework: 'remix', devServer: 'http://localhost:8081' },
     { framework: 'expo', devServer: 'https://example.com' },
     { framework: 'expo', devServer: 'http://u:p@localhost:8081' },
     { framework: 'expo' },

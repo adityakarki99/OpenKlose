@@ -210,7 +210,7 @@ Worth being straight about, because the pitch is stronger without overclaiming:
   cursors. "Async handoff" there means the comments they leave reach the agent.
 - **A model is included.** An artifact iterates from a blank prompt on its own. Klose is deliberately
   inert without an agent driving it.
-- **Preview fidelity depends on your stack.** In an Expo (expo-router) or Vite + React repo, a
+- **Preview fidelity depends on your stack.** In an Expo (expo-router), Next.js or Vite + React repo, a
   sketch is written into the repo and drawn by your own dev server, so it imports and composes your
   real components, inside your providers, and a **built** card renders the real file. That is set up
   for you by default (`klose harness auto off` and `klose harness sketches sandbox` turn it off).

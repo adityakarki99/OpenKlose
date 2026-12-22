@@ -49,6 +49,7 @@ server/instance.js     .klose/server.json bookkeeping: is this repo's server run
 server/skills.js       Installs skill files without clobbering the user's edits
 server/theme.js        Extracts the repo's design tokens for the preview sandbox
 server/scanner.js      Indexes the repo's real components
+server/nextApp.js      Next.js for the harness: where routes go, and whether a component would compile into one
 server/routes.js       Finds the app's routes and plans the app-map cards (`klose routes`, `klose map`)
 server/hub.js          The hub: one server for every repo, found from Claude Code's session files
 server/setup.js        First-run setup for the hub (`klose setup`, the /welcome page)
@@ -349,7 +350,7 @@ bridge answers after a load, the card also refreshes its `snapshot` (the image s
 down), at most once every three minutes per card. A page without the bridge stays a plain frame: comments
 attach to the whole card and the element-pick button is disabled with a hint.
 
-## The Component Harness (Expo/Metro and Vite)
+## The Component Harness (Expo/Metro, Vite and Next.js)
 
 A `built` card can show the real component instead of the `code` restatement. The repo's own dev server
 renders it inside the app's real providers, and the canvas frames that page like any other live card
@@ -364,7 +365,7 @@ Klose writes for it, so a sketch can import the repo's real components: see
   `off`, and `KLOSE_HARNESS=off|auto` wins over the file) decides two things. With `auto`, `autoSetupHarness` runs
   `initHarness` unasked from `klose init`, from the first store write that leaves a `built` node behind, and when the
   setting is turned on, provided there is no `klose.config.json` and the project is one init can finish alone (Expo with
-  expo-router, or Vite + React). It never throws and never fails the save; a CLI command reports what it wrote on
+  expo-router, Next.js, or Vite + React). It never throws and never fails the save; a CLI command reports what it wrote on
   stderr, so `--json` on stdout stays valid. With `off`, nothing is set up and `GET /api/harness` answers "no harness",
   so built cards show their sketch even where one exists. The setting is not in `.klose/.gitignore`: it is the team's.
   `klose harness auto [on|off]`, `PATCH /api/harness { setting }` and the toggle on the Settings page all write it.
@@ -380,6 +381,24 @@ Klose writes for it, so a sketch can import the repo's real components: see
     registry is one dynamic `import()` per component. The harness imports the stylesheets the app's entry module imports
     for their side effect, so components look as they do in the app. `devServer` is the `port` in `vite.config.*`, else
     `http://localhost:5173`. Both generated modules carry `// @ts-nocheck`, so they can't break the repo's own `tsc`.
+  - *Next.js:* detected as `next` + `react` and an `app` or `pages` folder. Each component gets a page of its own,
+    `<harnessPath>/<slug>` (`pageSlug`; `/klose-harness` by default, because the app router treats a folder that starts
+    with `_` as private), written by `syncNextPages` in every registry sync and removed with its card. The page sits
+    inside the app's root layout, for its providers, fonts and stylesheet; `klose.harness.tsx` hides whatever the layout
+    draws around it. With no layout at the top of the app folder (`app/[locale]/layout.tsx`) the harness writes its own,
+    with that layout's stylesheets: name the providers in `klose.config.json` there. The pages are `.js`, since a `.tsx`
+    route makes Next.js set TypeScript up in a JavaScript project. In a production build they answer 404 and the
+    component is not in the bundle. `devServer` is the port in the `next dev` script, else 3000, plus a literal
+    `basePath`. A proxy or middleware that redirects signed-out visitors has to let `/klose-harness` through.
+- **The Next.js compile check** (`server/nextApp.js`). In `next dev` one page that fails to compile makes every page
+  answer 500, with Turbopack and webpack alike, so a sketch with a misspelt import would stop the user's app.
+  `planModule` reads a module before it gets a page, with the parser the repo's own Next.js ships: syntax, imports that
+  don't resolve (tsconfig aliases included), names a module or a package's type declarations don't export, and hooks
+  mixed with server-only code. It refuses only what it is sure of. It also decides the side: `client` pages import the
+  component in the browser, `server` pages (an async component, `server-only`, `next/headers`, a database driver) render
+  it on the server. A refused sketch gets no file either; the CLI says why on stderr, `GET /api/harness` in
+  `blockedCards`, and the canvas on the card. That request also syncs first, and waits until a page just written is a
+  second old, because `next dev` needs a moment to see a new route.
 - **`klose harness sync`** regenerates the registry from the project's built cards (`builtFilePath` + `exportName`,
   default export when absent), the `components` list in the config and the sketch files, which it brings up to date
   first. The store runs it itself after any write to a project's nodes (`scheduleRegistrySync`, debounced, written
@@ -387,7 +406,8 @@ Klose writes for it, so a sketch can import the repo's real components: see
   names are checked before they are written as code.
 - **Address.** `<devServer><harnessPath>?c=<file>#<export>&props=<base64 json>`. The canvas learns the config and the
   registry from `GET /api/harness` (which also carries `setting` and `settingSource`), and only builds an address for
-  components in the registry.
+  components in the registry. In Next.js it is `<devServer><harnessPath>/<slug>?c=<file>&props=<base64 json>#<export>`: a
+  server page can't see a fragment, so props only go there when they are too long for a query.
 - **Fallback order.** Harness frame, then `snapshot`, then the sandboxed `code`, then the placeholder. Built cards
   that have both get a Real / Sketch toggle, sketches a Real / Sandbox one. Static, shared and online canvases never
   ask for a harness. Code that imports anything but `react`, `lucide-react` and `recharts` can't run in the sandbox

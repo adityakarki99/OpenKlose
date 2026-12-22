@@ -9,7 +9,7 @@ runs `npm run typecheck`, `npm run build`, and the browser tests against the
 build with Playwright + Chromium. All of it gates pull requests into `main`.
 
 To run the browser tests locally: `npm run build`, then
-`npm install --no-save playwright@1.56.1 && npx playwright install chromium`,
+`npm install --no-save playwright@1.56.1 next@16.5.3 && npx playwright install chromium`,
 then `node --test test/browser-*.test.js`. Without both they skip.
 
 This file exists because agents change this repo. If you are an agent adding or
@@ -33,6 +33,8 @@ in ways a diff won't show you.
 | `pins.test.js` | `lib/pins.js` — element locators, and matching an older comment's element when it has none |
 | `browser-preview.test.js` | The built sandbox in headless Chromium (skipped without Playwright and `web/dist`) |
 | `browser-canvas.test.js` | The built canvas in headless Chromium: opening saves nothing, the agent's writes merge with unsaved edits and can't be undone, copy → sent → resolved, delete + Undo, zoom (keys, and a wheel over a preview), light-theme contrast. Same skip rule |
+| `next-app.test.js` | `server/nextApp.js` and the Next.js side of `server/harness.js` — the page each component gets, and the check that keeps one that would not compile out of the app |
+| `browser-harness-next.test.js` | That harness in a real `next dev`: root layout, server components, a broken sketch that must not take the app down. Also skips without `next` |
 | `merge.test.js` | `lib/merge.js` — merging the agent's version with edits not saved yet |
 | `flow.test.js` | `server/flow.js` and `klose flow` — plan validation (every problem at once), the step/state layout, `step`/`state`/`approval` through both stores, an approval cleared when the code changes (and in a shared-canvas merge), ready/blocked in `flow status`, approve/unapprove over the CLI. The header control itself is in `browser-canvas.test.js` |
 | `lint.test.js` | `server/lint.js` and `lib/lintText.js` — class extraction, which classes are literal design values, the Jev request/answer for token replacements, the copied text, and `lintFiles` (what `klose lint <folder>` runs over real source: which files are walked, and the lines each finding is on) |

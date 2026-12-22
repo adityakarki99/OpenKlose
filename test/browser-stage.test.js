@@ -203,6 +203,43 @@ test('a flow is recorded by using the app, laid out as pictures, and played back
   await page.close();
 });
 
+test('a press that ends the page before its picture is drawn still leaves a picture, and no wait', { skip }, async () => {
+  const { page, project, frames: [app], cards: [card] } = await open({});
+  await app.getByText('Spring launch').waitFor();
+  await select(card);
+  await page.getByRole('button', { name: 'Record a flow' }).click();
+  await page.getByRole('form', { name: 'Recording a flow' }).waitFor();
+  await app.getByRole('button', { name: 'New event' }).click();
+  await app.getByLabel('Name').fill('Garden party');
+  await app.getByRole('button', { name: 'Create' }).click();
+  const heading = app.getByRole('heading', { name: 'Garden party' });
+  await heading.waitFor();
+  await page.waitForTimeout(600);
+  // From here on this page never finishes a picture.
+  await heading.evaluate(() => {
+    window.Image = class {};
+  });
+  await app.getByRole('link', { name: 'All events' }).click();
+  await app.getByText('Garden party').waitFor();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Save flow' }).click();
+  let saved = [];
+  for (let i = 0; i < 80 && !saved.length; i++) {
+    await page.waitForTimeout(100);
+    saved = (await store.getProject(cwd, project.id)).nodes.filter((n) => n.recorded);
+  }
+  assert.deepEqual(saved.map((n) => n.name), ['Events', 'New event', 'Garden party', 'Events']);
+  for (const n of saved) assert.match(n.snapshot || 'no picture', /^data:image\/png/, n.name);
+  const { width, height } = await page.evaluate(async (src) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  }, saved[2].snapshot);
+  assert.ok(width > 300 && height > 300, `${width}x${height}`);
+  await page.close();
+});
+
 test('playback stops, and says where, when the page has nothing like what was pressed', { skip }, async () => {
   const step = (label) => ({ kind: 'click', element: { tagName: 'button', text: label, classes: '', path: 'button' }, label });
   const { page, cards: [card], frames: [app] } = await open({

@@ -25,7 +25,7 @@ export type BridgeMessage =
   | { klose: 'bridge'; nonce: string; type: 'klose:ready'; version: number }
   | { klose: 'bridge'; nonce: string; type: 'elementSelected'; info: SelectedElementInfo; targets?: StyleTarget[] }
   | { klose: 'bridge'; nonce: string; type: 'pins'; pins: PinPosition[] }
-  | { klose: 'bridge'; nonce: string; type: 'captured'; id: string; dataUrl?: string; message?: string; path?: string; heading?: string }
+  | { klose: 'bridge'; nonce: string; type: 'captured'; id: string; dataUrl?: string; drawing?: import('../preview/screenshot').Drawing; message?: string; path?: string; heading?: string }
   | { klose: 'bridge'; nonce: string; type: 'recorded'; step: RecordedStep; path: string; heading: string; picture?: string }
   | { klose: 'bridge'; nonce: string; type: 'acting'; id: string }
   | { klose: 'bridge'; nonce: string; type: 'acted'; id: string; ok: boolean; message?: string }

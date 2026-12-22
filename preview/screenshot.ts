@@ -30,6 +30,15 @@ export interface CaptureOptions {
   viewport?: boolean;
 }
 
+/** A copy of the page, made and ready to be drawn: by the page itself, or by the canvas once the page is gone. */
+export interface Drawing {
+  svg: string;
+  width: number;
+  height: number;
+  scale: number;
+  background: string;
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
@@ -110,13 +119,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Captures `target` and returns a PNG data URL.
+ * Copies `target` as it is in this moment.
  *
  * Known limits, all inherent to the foreignObject technique: `::before` and
  * `::after` survive (they come from the inlined CSS) but cross-origin images,
  * iframes nested inside the preview, and anything painted by WebGL do not.
  */
-export async function capture(target: HTMLElement, options: CaptureOptions = {}): Promise<string> {
+export function copyPage(target: HTMLElement, options: CaptureOptions = {}): Drawing {
   const scale = clamp(options.scale ?? 2, 1, 4);
   const background = options.background || '#0f172a';
 
@@ -163,10 +172,14 @@ export async function capture(target: HTMLElement, options: CaptureOptions = {})
     `<svg xmlns="${SVG_NS}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
     `<foreignObject x="0" y="0" width="${width}" height="${height}">${serialized}</foreignObject>` +
     '</svg>';
+  return { svg, width, height, scale, background };
+}
 
+/** Draws a copy and returns a PNG data URL. As an image, the copy can't run or fetch anything. */
+export async function draw({ svg, width, height, scale, background }: Drawing): Promise<string> {
   const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
 
-  const canvas = doc.createElement('canvas');
+  const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
   const context = canvas.getContext('2d');
@@ -181,3 +194,6 @@ export async function capture(target: HTMLElement, options: CaptureOptions = {})
     throw new Error('The preview draws content this browser refuses to export as an image.');
   }
 }
+
+/** Captures `target` and returns a PNG data URL. */
+export const capture = async (target: HTMLElement, options: CaptureOptions = {}): Promise<string> => draw(copyPage(target, options));

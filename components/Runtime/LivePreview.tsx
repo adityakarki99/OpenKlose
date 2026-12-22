@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AlertTriangle, PlugZap } from 'lucide-react';
+import { AlertTriangle, Loader2, PlugZap } from 'lucide-react';
 import { STATIC } from '../../lib/mode';
 import { currentShare } from '../../lib/shareSession';
 import { isAllowedLiveUrl } from '../../server/storeCore.js';
@@ -39,6 +39,8 @@ const LOAD_TIMEOUT_MS = 10_000;
 /** Hello is repeated until the page answers: the bridge script may load after `load` fires. */
 const HELLO_INTERVAL_MS = 400;
 const HELLO_ATTEMPTS = 15;
+/** A page on the stage is built when it is first asked for, which can take a while. */
+const STAGE_TIMEOUT_MS = 90_000;
 const CAPTURE_TIMEOUT_MS = 20000;
 
 interface LivePreviewProps {
@@ -62,6 +64,8 @@ interface LivePreviewProps {
   onBridgeChange?: (bridged: boolean) => void;
   /** Fired once per page load, when the bridge has answered: a good moment to refresh the snapshot. */
   onBridgeReady?: () => void;
+  /** Where the app this page belongs to is, when Klose can run it (services/stageService.ts). */
+  app?: { phase: 'stopped' | 'starting' | 'ready' | 'failed'; onStage: boolean; log?: string[]; onStart: () => void };
 }
 
 type Phase = 'probing' | 'loading' | 'live' | 'down';
@@ -73,7 +77,7 @@ interface PendingCapture {
 }
 
 const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePreview(
-  { url, snapshot, fallback, fallbackHandle, interactive = false, title, isInspecting = false, onElementSelect, onContentSize, pinTargets, onPins, onBridgeChange, onBridgeReady },
+  { url, snapshot, fallback, fallbackHandle, interactive = false, title, isInspecting = false, onElementSelect, onContentSize, pinTargets, onPins, onBridgeChange, onBridgeReady, app },
   ref
 ) {
   const allowed = isAllowedLiveUrl(url);
@@ -242,9 +246,9 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
 
   useEffect(() => {
     if (phase !== 'loading') return;
-    const timer = window.setTimeout(() => setPhase('down'), LOAD_TIMEOUT_MS);
+    const timer = window.setTimeout(() => setPhase('down'), app?.onStage ? STAGE_TIMEOUT_MS : LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [phase]);
+  }, [phase, app?.onStage]);
 
   // No frame, no bridge.
   useEffect(() => {
@@ -263,16 +267,43 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
     );
   }
 
+  if (mayDraw && app?.phase === 'starting') {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-[15px] text-app-secondary" data-live-state="starting" role="status">
+        <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+        Starting your app…
+      </div>
+    );
+  }
+
   if (!mayDraw || phase === 'down') {
+    const start = mayDraw && app && app.phase !== 'ready' ? app.onStart : null;
+    const startButton = start && (
+      <button type="button" className="btn" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); start(); }}>
+        {app?.phase === 'failed' ? 'Try again' : 'Start my app'}
+      </button>
+    );
     if (snapshot) {
-      return <img src={snapshot} alt={title ? `${title} (last snapshot)` : 'Last snapshot'} className="h-full w-full object-contain object-top" data-live-state="snapshot" draggable={false} />;
+      return (
+        <div className="relative h-full w-full">
+          <img src={snapshot} alt={title ? `${title} (last snapshot)` : 'Last snapshot'} className="h-full w-full object-contain object-top" data-live-state="snapshot" draggable={false} />
+          {interactive && startButton && <div className="absolute inset-x-0 bottom-3 flex justify-center">{startButton}</div>}
+        </div>
+      );
     }
     if (fallback) return <div className="h-full w-full" data-live-state="fallback">{fallback}</div>;
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-4 text-center text-xs text-app-secondary" data-live-state="placeholder">
-        <PlugZap size={20} />
-        <p className="font-semibold">Dev server not running</p>
-        <p className="max-w-full break-all font-mono opacity-75">{url}</p>
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-4 text-center text-sm text-app-secondary" data-live-state="placeholder">
+        <PlugZap size={20} aria-hidden="true" />
+        <p className="text-[15px] font-bold text-app-primary">{app?.phase === 'failed' ? "Your app didn't start" : start ? "Your app isn't running" : 'Dev server not running'}</p>
+        {app?.phase === 'failed' && app.log?.length ? (
+          <pre className="my-1.5 max-h-40 max-w-full overflow-auto whitespace-pre-wrap rounded-lg bg-app-surface-soft px-3 py-2 text-left font-mono text-xs text-app-primary">{app.log.slice(-10).join('\n')}</pre>
+        ) : start ? (
+          <p className="mb-2 max-w-sm leading-snug">Klose can start it here, with stand-ins for its data and services.</p>
+        ) : (
+          <p className="max-w-full break-all font-mono text-xs">{url}</p>
+        )}
+        {startButton}
       </div>
     );
   }

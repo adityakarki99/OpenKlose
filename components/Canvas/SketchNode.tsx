@@ -16,6 +16,8 @@ import { PIN, edgePin } from '../../lib/pinLayout.js';
 import { openComments } from '../../lib/feedback.js';
 import { MAX_SNAPSHOT_CHARS } from '../../server/storeCore.js';
 import { harnessAddress } from '../../server/harnessCore.js';
+import { stageAddress } from '../../server/stageCore.js';
+import { startStage, useStage } from '../../services/stageService';
 import { acceptSketch, getHarness, HARNESS_AVAILABLE, HarnessInfo } from '../../services/harnessService';
 import { repoImports } from '../../lib/sketchImports.js';
 import RealOnlyNotice from './RealOnlyNotice';
@@ -38,6 +40,8 @@ const lastSnapshotAt = new Map<string, number>();
 
 const BRIDGE_HINT =
   'To comment on an element in this page, add <script src="http://localhost:<klose-port>/klose-bridge.js"></script> to it. Until then, comments attach to the whole card.';
+
+const STAGE_HINT = 'To comment on an element in this page, let Klose run your app: open Pages in the bar below and start it. Until then, comments attach to the whole card.';
 
 interface SketchNodeProps {
   node: ComponentNode;
@@ -211,7 +215,16 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     };
   }, [node.id, node.status, node.url, node.builtFilePath, node.exportName, hasCode, checkedCode]);
   const harnessUrl = !node.url && harness ? harnessAddress(harness.config, node, harness.registry) : null;
-  const frameUrl = node.url || (harnessUrl && !showSketch ? harnessUrl : null);
+  const usualUrl = node.url || (harnessUrl && !showSketch ? harnessUrl : null);
+  // While Klose runs the app itself, its pages come from there, with stand-ins.
+  const stage = useStage();
+  const stageUrl = usualUrl && stage.phase === 'ready' ? stageAddress(usualUrl, stage, { state: node.state }) : null;
+  const frameUrl = stageUrl || usualUrl;
+  const [reloads, setReloads] = useState(0);
+  const app = useMemo(
+    () => (usualUrl && stage.available ? { phase: stage.phase, onStage: !!stageUrl, log: stage.log, onStart: () => void startStage() } : undefined),
+    [usualUrl, stage.available, stage.phase, stage.log, stageUrl]
+  );
   // Code that imports the repo's own modules can't run in the sandbox at all:
   // say so there, instead of showing the sandbox's "unsupported import" error.
   const needs = useMemo(() => repoImports(node.code), [node.code]);
@@ -430,6 +443,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           }}
           canShowCode={!!node.code}
           onScreenshot={handleScreenshot}
+          onReload={frameUrl && node.url ? () => setReloads((n) => n + 1) : undefined}
           onDuplicate={() => onDuplicate(node.id)}
           onDelete={() => onDelete(node.id)}
           onUpdate={onUpdate}
@@ -488,7 +502,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               sketchName={node.name || 'Untitled sketch'}
               element={draftElement}
               canPoint={canPick}
-              pointHint={frameUrl && !bridged ? BRIDGE_HINT : undefined}
+              pointHint={frameUrl && !bridged && !stageUrl ? (stage.available ? STAGE_HINT : BRIDGE_HINT) : undefined}
               draft={draft}
               onDraftChange={(text) => onDraftChange(node.id, text)}
               onAdd={(text) => {
@@ -597,6 +611,20 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             Run in my app
           </button>
         )}
+        {stageUrl && stage.states.length > 0 && (
+          <select
+            aria-label="State of the app"
+            title="The same app with different stand-ins (klose.stage/stage.json)"
+            value={stage.states.includes(node.state || '') ? node.state : ''}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => onUpdate(node.id, { state: e.target.value || undefined })}
+            className="min-h-6 max-w-32 flex-shrink-0 rounded-md border-[1.5px] border-app-border bg-app-surface-elevated px-1 text-xs font-semibold text-app-secondary"
+          >
+            <option value="">Usual state</option>
+            {stage.states.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        )}
         <FlowApproval node={node} onUpdate={onUpdate} />
       </div>
       {frameUrl ? (
@@ -605,8 +633,11 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         // comments attach to the whole card.
         <div className="relative flex-1 overflow-hidden rounded-b-[10px]" style={{ background: 'rgb(var(--app-surface))' }}>
           <LivePreview
+            // The stand-in data was put back, or the page was asked for again.
+            key={`${stageUrl ? stage.epoch : ''} ${reloads}`}
             ref={previewRef}
             url={frameUrl}
+            app={app}
             snapshot={node.snapshot}
             fallbackHandle={fallbackRef}
             fallback={

@@ -111,7 +111,7 @@ function scenarioProblem(at, value) {
  */
 export function validateStage(raw) {
   if (!isObject(raw)) return { error: `${STAGE_FILE} must be a JSON object` };
-  const known = ['port', 'command', 'env', 'modules', 'allow', 'requests', 'data', 'answers', 'states', ...STORES];
+  const known = ['port', 'command', 'env', 'modules', 'allow', 'requests', 'data', 'answers', 'params', 'states', ...STORES];
   const unknown = Object.keys(raw).find((k) => !known.includes(k));
   if (unknown) return { error: `${STAGE_FILE} has ${JSON.stringify(unknown)}, which isn't one of ${known.join(', ')}` };
   const { port, command, env = {}, modules = {}, allow = [], states = {} } = raw;
@@ -126,6 +126,7 @@ export function validateStage(raw) {
   }
   if (raw.answers !== undefined && (!isRepoFile(raw.answers) || !/\.m?js$/.test(raw.answers))) return { error: `answers must be a JavaScript file inside the repo, e.g. "${STAGE_DIR}/answers.mjs"` };
   if (!Array.isArray(allow) || !allow.every((h) => typeof h === 'string' && HOST.test(h))) return { error: 'allow must be a list of host names the app may really reach, e.g. ["images.example.com"]' };
+  if (raw.params !== undefined && (!isObject(raw.params) || !Object.values(raw.params).every((v) => typeof v === 'string' || typeof v === 'number'))) return { error: 'params must map a route\'s parameter to a value, e.g. { "eventId": "1" }' };
   const problem = scenarioProblem('', raw);
   if (problem) return { error: problem };
   if (!isObject(states)) return { error: 'states must map a short name to what is different in it, e.g. { "empty": { "data": { "/api/events": [] } } }' };
@@ -147,6 +148,7 @@ export function validateStage(raw) {
       requests: raw.requests || {},
       data: raw.data || {},
       ...(raw.answers !== undefined ? { answers: raw.answers } : {}),
+      params: raw.params || {},
       cookies: raw.cookies || {},
       localStorage: raw.localStorage || {},
       sessionStorage: raw.sessionStorage || {},
@@ -162,6 +164,33 @@ export function scenarioOf(config, state) {
   for (const key of ['requests', 'data', ...STORES]) {
     out[key] = Object.fromEntries(Object.entries({ ...config[key], ...(over[key] || {}) }).filter(([, v]) => v !== null));
   }
+  return out;
+}
+
+/**
+ * Values for the parameters of a route (`/events/[eventId]`), so it can be
+ * opened without typing one: from the stage's `params`, else the first record
+ * of the list the parameter is named after, or that the part before it is.
+ */
+export function routeParams(routePath, config) {
+  const out = {};
+  const lists = Object.entries(config?.data || {}).map(([path, value]) => ({ name: path.split('/').filter(Boolean).pop()?.toLowerCase() || '', items: Array.isArray(value) ? value : value.items, key: (!Array.isArray(value) && value.key) || 'id' }));
+  const plural = (word) => [word, `${word}s`, `${word}es`, word.replace(/y$/, 'ies')];
+  const parts = routePath.split('/').filter(Boolean);
+  parts.forEach((part, i) => {
+    const name = /^\[+(?:\.\.\.)?([^\]]+)\]+$/.exec(part)?.[1];
+    if (!name) return;
+    if (config?.params?.[name] !== undefined) {
+      out[name] = String(config.params[name]);
+      return;
+    }
+    const about = name.replace(/_?(id|slug|key)$/i, '').toLowerCase();
+    const names = [...(about ? plural(about) : []), ...(i ? [parts[i - 1].toLowerCase()] : [])];
+    const list = lists.find((l) => names.includes(l.name) && l.items.length);
+    if (!list) return;
+    const value = list.items[0][name] ?? list.items[0][list.key];
+    if (value !== undefined && value !== null) out[name] = String(value);
+  });
   return out;
 }
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Copy, List, MessageSquarePlus, Paintbrush, Plus, Redo, Undo } from 'lucide-react';
+import { AppWindow, Check, Copy, List, MessageSquarePlus, Paintbrush, Plus, Redo, Undo } from 'lucide-react';
 import { MOD } from './ShortcutsDialog';
 
 export type Tool = 'comment' | 'style' | null;
@@ -12,6 +12,9 @@ interface ActionBarProps {
   styleBlocked: string | null;
   canComment: boolean;
   onAdd: () => void;
+  /** Opens the list of the app's own pages. Absent on a canvas that isn't next to a repo. */
+  onPages?: () => void;
+  pagesOpen?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -32,11 +35,16 @@ const Word: React.FC<{ children: React.ReactNode }> = ({ children }) => <span cl
  * The one bar of the canvas: the tools on the left, and on the right the
  * comments and handing them to the agent, which is where the work ends.
  */
-export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onUndo, onRedo, canUndo, canRedo, open, fresh, listOpen, onToggleList, onCopy, copied }) => (
+export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onPages, pagesOpen = false, onUndo, onRedo, canUndo, canRedo, open, fresh, listOpen, onToggleList, onCopy, copied }) => (
   <div role="toolbar" aria-label="Canvas tools" className="box flex max-w-full items-center gap-0.5 p-1.5">
     <button type="button" className="btn-quiet @max-[1090px]:px-2" onClick={onAdd} aria-label="New sketch" title="Add a sketch (N)">
       <Plus size={17} /> <Word>New</Word>
     </button>
+    {onPages && (
+      <button type="button" className="btn-quiet @max-[1090px]:px-2" onClick={onPages} aria-expanded={pagesOpen} aria-label="Pages of your app" title="Put a real page of your app on the canvas (P)">
+        <AppWindow size={17} /> <Word>Pages</Word>
+      </button>
+    )}
     <button type="button" className="btn-quiet @max-[520px]:px-2" data-tool="comment" onClick={onComment} disabled={!canComment} aria-pressed={tool === 'comment'} title="Point at something and say what should change (C)">
       <MessageSquarePlus size={17} /> <span className="@max-[520px]:sr-only">Comment</span>
     </button>

@@ -11,6 +11,7 @@ export const SHORTCUT_GROUPS: { title: string; items: [string[], string][] }[] =
       [['C'], 'Point at something and comment'],
       [['S'], 'Style an element with your tokens'],
       [['N'], 'New sketch'],
+      [['P'], 'Open a real page of your app'],
       [[MOD, 'Z'], 'Undo'],
       [[MOD, '⇧', 'Z'], 'Redo'],
       [['Drag'], 'Pan (on empty canvas)'],

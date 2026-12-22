@@ -22,6 +22,7 @@ import type { SlipView } from '../components/Canvas/Slip';
 import ZoomControl from '../components/Canvas/ZoomControl';
 import { Minimap } from '../components/Canvas/Minimap';
 import { Toast, ToastMessage } from '../components/Canvas/Toast';
+import { PagesPanel } from '../components/Canvas/PagesPanel';
 import { ShortcutsDialog } from '../components/Canvas/ShortcutsDialog';
 import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
 import { CommentList, LIST_WIDTH } from '../components/Sidebar/CommentList';
@@ -32,7 +33,9 @@ import { boundsOf, CANVAS_MARGIN, prefersReducedMotion, fitView, freeArea, isEdi
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { buildFeedbackText, commentsToSend, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
-import { settleApproval } from '../server/storeCore.js';
+import { placeNode, settleApproval } from '../server/storeCore.js';
+import { STATIC } from '../lib/mode';
+import { currentShare } from '../lib/shareSession';
 import { useHistory } from '../hooks/useHistory';
 import { recoverUnsaved, usePersistence, PersistenceData } from '../hooks/usePersistence';
 
@@ -52,6 +55,9 @@ const FRAME_LIMITS = {
   minHeight: MIN_NODE_HEIGHT,
   grid: GRID_SIZE,
 };
+
+/** A page card's frame: a laptop's window, under the card's own header. */
+const PAGE_CARD = { width: 1280, height: 840 };
 
 const LIST_STORAGE_KEY = 'klose.commentList';
 
@@ -143,6 +149,8 @@ const CanvasPage: React.FC = () => {
   // The comment being read, opened from its pin or from the list.
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const canOpenPages = !STATIC && !currentShare();
+  const [pagesOpen, setPagesOpen] = useState(false);
 
   // The comment list lies over the canvas's right side; fitting, new sketches
   // and the action bar steer clear of it.
@@ -336,6 +344,33 @@ const CanvasPage: React.FC = () => {
     setNodes((prev) => [...prev, node]);
     setSelectedNodeId(node.id);
   };
+
+  /** A real page of the app as a card, wide enough to be used. */
+  const handleOpenPage = ({ route, file, url }: { route: string; file: string; url: string }) => {
+    const node: ComponentNode = {
+      id: Math.random().toString(36).substring(7),
+      name: route,
+      description: file ? `The ${route} page (${file}).` : `The ${route} page.`,
+      ...placeNode(nodesRef.current, PAGE_CARD),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      status: 'sketch',
+      route,
+      url,
+    };
+    setNodes((prev) => [...prev, node]);
+    setPagesOpen(false);
+    showNodeRef.current = node.id;
+  };
+  // Shown once it is on the canvas: its place isn't known to the view before.
+  const showNodeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = showNodeRef.current;
+    if (!id || !nodes.some((n) => n.id === id)) return;
+    showNodeRef.current = null;
+    fitNode(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes]);
 
   const handleUpdateNode = (id: string, updates: Partial<ComponentNode>) => {
     // settleApproval: editing a flow frame's code takes back its approval (the server does the same).
@@ -972,6 +1007,7 @@ const CanvasPage: React.FC = () => {
     if (e.key === 'Escape') {
       // Escape closes the innermost thing first: a panel or popup, then a mode, then the selection.
       if (isContextPopUpOpen) setIsContextPopUpOpen(false);
+      else if (pagesOpen) setPagesOpen(false);
       else if (activeComment) setActiveComment(null);
       else if (picked) setPicked(null);
       else if (composingId) setComposingId(null);
@@ -1027,6 +1063,11 @@ const CanvasPage: React.FC = () => {
     if (key === 'n' && !e.shiftKey) {
       e.preventDefault();
       handleAddSketch();
+      return;
+    }
+    if (key === 'p' && !e.shiftKey && canOpenPages) {
+      e.preventDefault();
+      setPagesOpen((open) => !open);
       return;
     }
     if (key === 'c' && !e.shiftKey) {
@@ -1311,6 +1352,7 @@ const CanvasPage: React.FC = () => {
                 )}
               </div>
             )}
+            {pagesOpen && <PagesPanel onClose={() => setPagesOpen(false)} onOpen={handleOpenPage} opened={new Set(nodes.filter((n) => n.url && n.route).map((n) => n.route!))} />}
             <div className="pointer-events-auto max-w-full">
               <ActionBar
                 tool={tool}
@@ -1319,6 +1361,8 @@ const CanvasPage: React.FC = () => {
                 styleBlocked={tool === 'style' ? null : styleBlocked}
                 canComment={nodes.length > 0}
                 onAdd={handleAddSketch}
+                onPages={canOpenPages ? () => setPagesOpen((open) => !open) : undefined}
+                pagesOpen={pagesOpen}
                 onUndo={undo}
                 onRedo={redo}
                 canUndo={canUndo}

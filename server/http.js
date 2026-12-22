@@ -22,6 +22,9 @@ import { HttpError } from './errors.js';
 import { addRepoFolder, finishSetup, installGlobalSkills, resetSetup, setupState } from './setup.js';
 import { classifyProject, lintNode, triageProject } from './insights.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys, settlePages, syncRegistry } from './harness.js';
+import { StageError, loadStage, resetStage, stageInfo, stageRequests, startStage, stopStage } from './stage.js';
+import { routeParams, worldName } from './stageCore.js';
+import { defaultDevServer, detectRouters, discoverRoutes, fillRoute, harnessPathOf } from './routes.js';
 import { HARNESS_SETTINGS, SKETCH_SETTINGS, harnessSetting, sketchSetting, writeSettings } from './settings.js';
 
 const MIME = {
@@ -281,6 +284,51 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
         throw new HttpError(err.message, 400, 'NO_HARNESS');
       }
       sendJson(res, 200, await harnessInfo());
+      return true;
+    }
+
+    // The stage (server/stage.js): the repo's own app, run with stand-ins. Only a
+    // person's press of a button starts it from here: it runs the repo's code.
+    if (parts[0] === 'stage' && parts.length <= 2) {
+      try {
+        if (only('stage') && req.method === 'GET') {
+          sendJson(res, 200, await stageInfo(root));
+          return true;
+        }
+        if (only('stage') && req.method === 'POST') {
+          const { action, world } = await readBody(req);
+          if (action === 'up') await startStage(root, { wait: false });
+          else if (action === 'down') await stopStage(root);
+          else if (action === 'reset') await resetStage(root, { world: typeof world === 'string' ? worldName(world) : undefined });
+          else throw new HttpError('action must be up, down or reset', 400, 'INVALID_ACTION');
+          sendJson(res, 200, await stageInfo(root));
+          return true;
+        }
+        if (parts[1] === 'requests' && req.method === 'GET') {
+          sendJson(res, 200, await stageRequests(root));
+          return true;
+        }
+      } catch (err) {
+        if (!(err instanceof StageError)) throw err;
+        throw new HttpError(err.message, 409, 'STAGE');
+      }
+    }
+
+    // The app's pages, read off its files, for opening one on the canvas.
+    if (only('pages') && req.method === 'GET') {
+      const routers = await detectRouters(root);
+      const routes = await discoverRoutes(root, { harnessPath: await harnessPathOf(root), routers });
+      const stage = await loadStage(root).catch(() => null);
+      sendJson(res, 200, {
+        // Where a page is opened: the app's usual address if it has one (the canvas shows it from the stage while that runs).
+        base: (await stageInfo(root)).devServer || (stage ? `http://localhost:${stage.port}` : null) || (await defaultDevServer(root, routers)),
+        pages: routes
+          .filter((r) => r.kind === 'page')
+          .map(({ path: route, file, params }) => {
+            const values = routeParams(route, stage);
+            return { route, file, params, values, pathname: fillRoute(route, values).pathname ?? null };
+          }),
+      });
       return true;
     }
 

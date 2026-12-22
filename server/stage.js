@@ -35,8 +35,12 @@ export class StageError extends Error {
 
 // ── The config ──────────────────────────────────────────────────────────────
 
-/** The repo's stage.json, checked, or null when there is none. Throws a StageError when it can't be used. */
-export async function loadStage(root) {
+/**
+ * The repo's stage.json, checked, or null when there is none. Throws a
+ * StageError when it can't be used. The answers file is code, so only the
+ * stage's own process (`withAnswers`) loads it: looking at a canvas runs nothing.
+ */
+export async function loadStage(root, { withAnswers = false } = {}) {
   let text;
   try {
     text = await readFile(path.join(root, STAGE_FILE), 'utf-8');
@@ -55,7 +59,7 @@ export async function loadStage(root) {
   for (const [from, to] of Object.entries(config.modules)) {
     if (!existsSync(path.join(root, to))) throw new StageError(`${STAGE_FILE}: the stand-in for ${JSON.stringify(from)} is missing: ${to}`);
   }
-  if (config.answers) {
+  if (config.answers && withAnswers) {
     const file = path.join(root, config.answers);
     let exported;
     try {
@@ -233,11 +237,25 @@ export async function stopStage(root) {
   return true;
 }
 
-/** Put every world back to how stage.json has it. */
-export async function resetStage(root) {
+/** What the canvas shows of a repo's stage: how it is, and whether there is an app here it could run. */
+export async function stageInfo(root) {
+  const status = await stageStatus(root);
+  if (status.phase !== 'stopped') return { ...status, available: true };
+  try {
+    const config = await loadStage(root);
+    const found = await stageFramework(root, config);
+    return { phase: 'stopped', available: Boolean(found), framework: found?.framework ?? null, states: Object.keys(config?.states || {}), ...(config ? { url: `http://localhost:${config.port}`, port: config.port } : {}), devServer: await usualDevServer(root) };
+  } catch (err) {
+    if (!(err instanceof StageError)) throw err;
+    return { phase: 'stopped', available: true, states: [], problem: err.message };
+  }
+}
+
+/** Put every world back to how stage.json has it, or only `world`. */
+export async function resetStage(root, { world } = {}) {
   const status = await stageStatus(root);
   if (status.phase === 'stopped') throw new StageError('The stage isn\'t running.');
-  return ask(status.port, 'reset', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  return ask(status.port, 'reset', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(world ? { world } : {}) });
 }
 
 /** What the app asked for, and who answered. */
@@ -354,11 +372,13 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
   let handlers = config.handlers || [];
   let worlds = new Map();
   let epoch = `${Date.now()}`;
+  let made = 0;
   let log = new Map();
 
   const worldFor = (at) => {
     const key = `${at.world}|${at.state}`;
-    if (!worlds.has(key)) worlds.set(key, { ...createWorld(scenarioOf(stage, at.state), handlers), cookies: new Map() });
+    if (!worlds.has(key)) worlds.set(key, { ...createWorld(scenarioOf(stage, at.state), handlers), cookies: new Map(), epoch: `${epoch}-${++made}` });
+    if (worlds.size > 200) worlds.delete(worlds.keys().next().value);
     return worlds.get(key);
   };
   const record = ({ method, url, by, from, status, at }) => {
@@ -374,7 +394,12 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     log.set(key, entry);
     if (log.size > 500) log.delete(log.keys().next().value);
   };
-  const reset = () => {
+  /** Everything back to how stage.json has it, or only the world of one card. */
+  const reset = (world) => {
+    if (world) {
+      for (const key of [...worlds.keys()]) if (key.split('|')[0] === world) worlds.delete(key);
+      return;
+    }
     worlds = new Map();
     epoch = `${Date.now()}`;
   };
@@ -454,7 +479,7 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     }
     if (req.method === 'GET' && name === 'stage.js') {
       const s = scenarioOf(stage, at.state);
-      const world = { epoch, appOrigins: [...appOrigins, ...(devServer ? [devServer] : [])], cookies: s.cookies, localStorage: s.localStorage, sessionStorage: s.sessionStorage };
+      const world = { epoch: worldFor(at).epoch, appOrigins: [...appOrigins, ...(devServer ? [devServer] : [])], cookies: s.cookies, localStorage: s.localStorage, sessionStorage: s.sessionStorage };
       const code = await readFile(path.join(here, 'stagePage.js'), 'utf-8');
       return send(res, 200, `window.__KLOSE_STAGE__ = ${JSON.stringify(world).replace(/</g, '\\u003c')};\n${code}`, { 'content-type': 'text/javascript; charset=utf-8' });
     }
@@ -473,7 +498,7 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
       // Only from this machine's own programs and the canvas's server: a page in the app has no business here.
       if (req.headers['sec-fetch-site']) return send(res, 403, { error: 'Not from a page' });
       if (name === 'reset') {
-        reset();
+        reset(typeof body?.world === 'string' ? body.world : '');
         return send(res, 200, status());
       }
       if (name === 'stop') {
@@ -510,11 +535,11 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
         else world.cookies.set(name, pair.slice(eq + 1));
       }
       if (set.length) out['set-cookie'] = set.map((c) => `${c.replace(/;\s*(samesite|domain)=[^;]*/gi, '').replace(/;\s*(secure|partitioned)\b/gi, '')}; SameSite=None; Secure; Partitioned`);
-      if (isCall && !isAsset) {
+      const isPage = /^text\/html\b/i.test(answer.headers['content-type'] || '') && req.method !== 'HEAD';
+      if (isCall && !isAsset && !(isPage && req.method === 'GET')) {
         record({ method: req.method, url: `${shown.pathname}${shown.search}`, by: answer.headers['x-klose-unanswered'] ? 'unanswered' : 'app', from: 'page', status: answer.statusCode, at });
         world.note({ method: req.method, url: req.url });
       }
-      const isPage = /^text\/html\b/i.test(answer.headers['content-type'] || '') && req.method !== 'HEAD';
       if (!isPage) {
         if (answer.headers['content-length']) out['content-length'] = answer.headers['content-length'];
         res.writeHead(answer.statusCode, out);
@@ -610,7 +635,7 @@ function endTree(child, signal) {
  * `command`, `allow`) by restarting it.
  */
 export async function runStage(root, { bridgeFile, out = process.stdout } = {}) {
-  const config = await loadStage(root);
+  const config = await loadStage(root, { withAnswers: true });
   if (!config) throw new StageError(`No ${STAGE_FILE} here. Run "klose stage up".`);
   const found = await stageFramework(root, config);
   if (!found) throw new StageError(`Klose can't tell how this app is started. Put it in ${STAGE_FILE}: "command": "npm run dev -- --port {port}"`);
@@ -688,7 +713,7 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
         const now = await stamp();
         if (now === seen) return null;
         seen = now;
-        const next = await loadStage(root);
+        const next = await loadStage(root, { withAnswers: true });
         if (!next) return null;
         state.problem = null;
         const restart = startedWith(next) !== startedWith(current);

@@ -33,6 +33,7 @@ in ways a diff won't show you.
 | `pins.test.js` | `lib/pins.js` — element locators, and matching an older comment's element when it has none |
 | `browser-preview.test.js` | The built sandbox in headless Chromium (skipped without Playwright and `web/dist`) |
 | `browser-canvas.test.js` | The built canvas in headless Chromium: opening saves nothing, the agent's writes merge with unsaved edits and can't be undone, copy → sent → resolved, delete + Undo, zoom (keys, and a wheel over a preview), light-theme contrast. Same skip rule |
+| `browser-canvas-ui.test.js` | How the canvas behaves in use: a file opens clear of the rail and tray, half-written comments are kept, Escape order, keyboard selection and menu, comment delete + Undo, a failed save and its retry, previews following the theme. Same skip rule |
 | `style-edit.test.js` | `lib/styleEdit.js` — an element's classes as decisions, the tokens offered for each, finding the element in the sketch's code (and refusing when that is a guess), and changing one class in place |
 | `browser-style.test.js` | The style panel in headless Chromium: a token applied to the preview and the code on disk, undo, the parent element, an element it can't place, the agent rewriting the sketch meanwhile |
 | `next-app.test.js` | `server/nextApp.js` and the Next.js side of `server/harness.js` — the page each component gets, and the check that keeps one that would not compile out of the app |
@@ -43,7 +44,8 @@ in ways a diff won't show you.
 | `triage.test.js` | `server/triage.js` and `klose feedback --triage` — the per-sketch request, caching by key, stopping on a rejected key, and the stored `triage` reaching `klose feedback` over the CLI and HTTP |
 
 `server/` and the CLI are covered. The React canvas under `components/` and `pages/` has
-no component-level test runner: test it end to end in `browser-canvas.test.js`,
+no component-level test runner: test it end to end in `browser-canvas.test.js`
+or `browser-canvas-ui.test.js`,
 and put logic worth testing on its own in `lib/` as plain JS (as `lib/merge.js`,
 `lib/viewport.js` and `lib/feedback.js` are).
 

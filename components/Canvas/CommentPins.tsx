@@ -9,7 +9,7 @@ interface CommentPinsProps {
   comments: Comment[];
   /** Where the sandbox found each commented element (and the draft), in preview pixels. */
   positions: PinPosition[];
-  /** The element picked for the comment being written, drawn as a dashed pin. */
+  /** The element picked for the comment being written, drawn as a ringed pin. */
   draftElement: SelectedElementInfo | null;
   /** Size of the preview area the pins sit over, in canvas units. */
   areaWidth: number;
@@ -54,7 +54,7 @@ const Pin: React.FC<{
     aria-pressed={active}
     className={`absolute bottom-0 left-0 grid place-items-center font-mono text-[11px] font-semibold text-white shadow-lg transition-transform hover:scale-110 ${
       draft
-        ? 'border-2 border-dashed border-blue-300 bg-blue-500/30'
+        ? 'bg-blue-600 ring-2 ring-blue-300'
         : active
           ? 'bg-blue-500 ring-4 ring-blue-500/40'
           : 'bg-blue-500'
@@ -67,7 +67,7 @@ const Pin: React.FC<{
 
 /**
  * Numbered pins over a sketch's live preview, one per comment that targets an
- * element, plus a dashed pin for the element picked for the next comment.
+ * element, plus a ringed pin for the element picked for the next comment.
  * Numbers match the comment order in the feedback tray and in the text copied
  * for the agent.
  */

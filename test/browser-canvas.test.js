@@ -196,6 +196,8 @@ test('delete undoes from the toast; zoom answers keys and a wheel over a preview
 
   const zoomLabel = () => page.getByRole('group', { name: 'Zoom' }).textContent();
   await page.keyboard.press('Escape');
+  // The file opened fitted to the window; start from a known zoom.
+  await page.keyboard.press('Control+0');
   await page.keyboard.press('Control+Equal');
   await eventually(async () => (await zoomLabel()).includes('125%'), 'zoom 125%');
 

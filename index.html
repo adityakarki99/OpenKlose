@@ -181,7 +181,7 @@
       :root[data-theme="light"] .text-amber-300,
       :root[data-theme="light"] .text-amber-400,
       :root[data-theme="light"] .text-amber-500 {
-        color: rgb(180 83 9) !important;
+        color: rgb(146 64 14) !important;
       }
       :root[data-theme="light"] .text-emerald-300,
       :root[data-theme="light"] .text-emerald-400 {
@@ -192,8 +192,24 @@
       :root[data-theme="light"] .text-blue-400 {
         color: rgb(29 78 216) !important;
       }
+      :root[data-theme="light"] .text-sky-300 {
+        color: rgb(3 105 161) !important;
+      }
+      :root[data-theme="light"] .text-rose-300 {
+        color: rgb(190 18 60) !important;
+      }
+      :root[data-theme="light"] .text-orange-300 {
+        color: rgb(154 52 18) !important;
+      }
       :root[data-theme="light"] .text-violet-300 {
         color: rgb(109 40 217) !important;
+      }
+      /* Things that move only for show hold still when asked; spinners keep turning. */
+      @media (prefers-reduced-motion: reduce) {
+        .animate-ping,
+        .animate-pulse {
+          animation: none !important;
+        }
       }
       :root[data-theme="light"] .text-red-300,
       :root[data-theme="light"] .text-red-400 {

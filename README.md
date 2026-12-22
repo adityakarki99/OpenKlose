@@ -480,7 +480,8 @@ Small visual changes don't need the agent. Select a sketch, press **Style** in i
 an element in the preview. The panel lists its background, text and border colours, corner radius,
 shadow, type, padding, margin and gap, with hover and breakpoint variants on their own lines, and
 offers **your repo's tokens** for each. A choice shows at once, is saved in the sketch's code, and
-undoes like any other edit. The path at the top of the panel moves to the elements around the one you
+undoes like any other edit. The panel sits in the feedback tray's column, clear of the sketches; **S**
+opens and closes it. The path at the top of the panel moves to the elements around the one you
 clicked.
 
 No AI model is called. Klose changes a class only where the sketch's code writes it for that element.
@@ -530,14 +531,15 @@ them **Sent**; with nothing new, it re-sends everything still open. The agent re
 (`klose resolve`), those comments move to a **Resolved** section with its note, and they stop being
 sent. Collapse the tray (the button at the end of the copy row) when you need the room: it becomes a
 summary as wide as the tray at the canvas's top right — the open-comment count, which reopens it, and
-the copy button — and it remembers how you left it.
+the copy button — and it remembers how you left it. A half-written comment stays with its sketch while
+you look at another.
 
 ### Canvas navigation
 
 ⌘/Ctrl + scroll (or a trackpad pinch) zooms at the pointer; ⌘ + / ⌘ − / ⌘ 0 step and reset; ⇧1 fits
 every sketch and ⇧2 the selected one. The zoom bar in the corner does the same, and a minimap appears
 once there's more than one sketch. With a sketch selected, arrows nudge it, **C** starts a comment,
-⌘D duplicates and Delete removes it (with **Undo** in the toast). Press **?** for the full list.
+**S** opens Style, ⌘D duplicates and Delete removes it (with **Undo** in the toast). Press **?** for the full list.
 
 ### Element-scoped comments
 

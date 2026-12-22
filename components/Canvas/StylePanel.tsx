@@ -12,6 +12,8 @@ const REFUSED: Record<string, string> = {
 };
 
 interface StylePanelProps {
+  /** The sketch being styled: the panel sits away from it. */
+  name: string;
   code: string;
   /** The clicked element, then its ancestors. Null until something is clicked. */
   targets: StyleTarget[] | null;
@@ -31,7 +33,7 @@ interface StylePanelProps {
  * written straight into the sketch's code (lib/styleEdit.js), so it is a normal
  * edit: it undoes, saves, and the agent reads it with the rest of the sketch.
  */
-export default function StylePanel({ code, targets, index, onIndexChange, onChange, onComment, onStale, onClose }: StylePanelProps) {
+export default function StylePanel({ name, code, targets, index, onIndexChange, onChange, onComment, onStale, onClose }: StylePanelProps) {
   const [css, setCss] = useState<string | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -84,7 +86,7 @@ export default function StylePanel({ code, targets, index, onIndexChange, onChan
       role="dialog"
       aria-label="Style"
       tabIndex={-1}
-      className="flex max-h-[70vh] w-72 flex-col rounded-xl border border-app-border bg-app-surface-elevated text-xs text-app-secondary shadow-2xl outline-none"
+      className="flex max-h-full min-h-0 w-full flex-col rounded-xl border border-app-border bg-app-surface-elevated text-xs text-app-secondary shadow-2xl outline-none"
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         // Close only this; the canvas would otherwise also deselect the sketch.
@@ -94,7 +96,7 @@ export default function StylePanel({ code, targets, index, onIndexChange, onChan
       }}
     >
       <div className="flex items-center justify-between gap-2 px-3 pt-3">
-        <h3 className="text-xs font-semibold text-app-primary">Style</h3>
+        <h3 className="min-w-0 truncate text-[13px] font-semibold text-app-primary">Style <span className="font-normal text-app-muted">{name}</span></h3>
         <button type="button" onClick={onClose} aria-label="Close style" className="grid h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary">
           <X size={13} />
         </button>
@@ -102,7 +104,7 @@ export default function StylePanel({ code, targets, index, onIndexChange, onChan
       {!target && <p className="px-3 pb-3 pt-1 leading-relaxed text-app-muted">Click an element in the preview to change it with your design tokens.</p>}
       {target && targets && (
         <>
-          <nav aria-label="Element" className="flex flex-wrap items-center gap-0.5 px-3 pb-2 pt-1 font-mono text-[11px]">
+          <nav aria-label="Element" className="flex flex-wrap items-center gap-0.5 px-1.5 pb-2 pt-1 font-mono text-[11px]">
             {targets.map((t, i) => ({ t, i })).reverse().map(({ t, i }) => (
               <React.Fragment key={i}>
                 {i < targets.length - 1 && <span className="text-app-muted" aria-hidden="true">›</span>}
@@ -111,7 +113,7 @@ export default function StylePanel({ code, targets, index, onIndexChange, onChan
                   aria-current={i === index}
                   onClick={() => onIndexChange(i)}
                   title={t.fullClasses || 'No classes'}
-                  className={`rounded px-1 py-0.5 ${i === index ? 'bg-blue-500/15 text-blue-400' : 'text-app-muted hover:text-app-primary'}`}
+                  className={`min-h-6 rounded px-1.5 ${i === index ? 'bg-blue-500/15 text-blue-400' : 'text-app-muted hover:text-app-primary'}`}
                 >
                   {t.tagName}
                 </button>
@@ -171,7 +173,7 @@ export default function StylePanel({ code, targets, index, onIndexChange, onChan
                                 aria-pressed={to === row.class}
                                 title={choice.token ? `${to} · ${choice.token}` : to}
                                 onClick={() => change(row, to)}
-                                className={`flex items-center gap-1.5 rounded-md border px-1.5 py-1 font-mono text-[11px] ${
+                                className={`flex min-w-6 items-center justify-center gap-1.5 rounded-md border px-1.5 py-1 font-mono text-[11px] ${
                                   to === row.class ? 'border-blue-500 bg-blue-500/15 text-app-primary' : 'border-app-border hover:text-app-primary'
                                 }`}
                               >

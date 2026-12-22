@@ -283,6 +283,7 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
     <iframe
       ref={iframeRef}
       title={title ? `${title} (live)` : 'Live component'}
+      tabIndex={interactive ? 0 : -1}
       src={url}
       sandbox="allow-scripts allow-same-origin allow-forms"
       referrerPolicy="no-referrer"

@@ -262,8 +262,9 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   (`components/Sidebar/FeedbackTray.tsx`) docked on the right of the canvas. Open (380px) it lists
   the comments of the selected sketch or of every sketch, holds the composer, and copies feedback for
   the agent; collapsed (64px) it is a strip with the comment count, one entry per sketch and a copy
-  button. Its open/collapsed state is remembered in `localStorage`, and the canvas scroll area stops
-  at its edge so it never covers a frame. "Copy for agent" formats comments (with the sketch's name
+  button. Its open/collapsed state is remembered in `localStorage` (the first time, it starts collapsed on a
+  window under 1100px). It floats over the canvas,
+  which fits and jumps into the area beside it. "Copy for agent" formats comments (with the sketch's name
   and the project/node ids) via `lib/feedback.js` as text meant to be pasted straight into the coding
   agent's chat.
 - **Comments have a lifecycle**, derived from two optional timestamps (`lib/feedback.js`,
@@ -294,9 +295,13 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
 - **Viewport** math lives in `lib/viewport.js`: zoom steps, zooming around a point (⌘/Ctrl +
   wheel, pinch), and fitting a rect into view. A zoom change resizes the scroll content, so the
   canvas applies the matching scroll position in a layout effect after the new size is laid out.
+  The rail, the tray and the zoom control float over the canvas, so `fitView` takes `insets` (what
+  they cover) and a file opens, fits and jumps into the area left free (`freeArea`). `CANVAS_MARGIN`
+  is scroll room before the canvas's top left, so a sketch at 0,0 can still clear the rail.
   `isEditableTarget` there decides when canvas shortcuts must leave a key to a text field. The selected sketch's name, status, description, notes and frame size live in a
   **toolbar above the frame** (`SketchToolbar.tsx`: Details, Comment, Style, code, and a ⋯ menu with
-  screenshot, fit, duplicate and delete).
+  screenshot, fit, duplicate and delete). It keeps its size on screen at any zoom, and grows to the
+  left when it would run under the tray. Frames take focus; Enter or Space selects one.
 - **Style** (`StylePanel.tsx`, `lib/styleEdit.js`) changes one element's classes without a model.
   The preview reports the clicked element and its ancestors with their full class lists
   (`styleTargets` in `lib/elementInfo.js`); `locateElement` finds the one JSX tag in the sketch's code
@@ -305,7 +310,8 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   go to the comment box. Token names and values come from the CSS previews render with, through
   `server/tokens.js`, which the token check shares. The panel remembers the element's classes for
   each version of the code it wrote, so undo and redo keep the pick; any other version (the agent's)
-  drops it. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
+  drops it. The panel is drawn in the tray's column (`styleDock`), so it never covers the sketch it
+  styles or the comments. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
   `@babel/parser`.
 - A comment can optionally carry an `element` (`SelectedElementInfo`): the sandbox reports the
   clicked element's tag/text/classes/DOM-path — plus a `locator`, its nth-child path from the preview

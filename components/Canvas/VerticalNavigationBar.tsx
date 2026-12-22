@@ -1,6 +1,7 @@
 import { useFolderSession } from '../../lib/folderSession';
 import { useShareStatus } from '../../lib/shareSession';
 import { onlineLabels } from './OnlineStatus';
+import { MOD } from './ShortcutsDialog';
 import React, { useState, useRef, useEffect } from 'react';
 import { ArrowLeft, Undo, Redo, Plus, Check, CloudOff, AlertTriangle, Loader2, BookOpen, Layers, Moon, Sun, Keyboard } from 'lucide-react';
 import { ComponentNode } from '../../types';
@@ -68,7 +69,7 @@ const RailButton: React.FC<RailButtonProps> = ({ icon, caption, label, onClick, 
       }`}
     >
       {icon}
-      <span className="text-[10px] font-medium leading-tight">{caption}</span>
+      <span className="text-[11px] font-medium leading-tight">{caption}</span>
       {badge}
     </button>
     {label && label !== caption && <Tooltip label={label} hidden={expanded} />}
@@ -107,7 +108,7 @@ const SketchList = ({ nodes, onSelectNode }: { nodes: ComponentNode[]; onSelectN
         onClick={() => setIsOpen((v) => !v)}
         expanded={isOpen}
         badge={
-          <span className="absolute right-0.5 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500/15 px-1 font-mono text-[9.5px] font-semibold text-blue-300">
+          <span className="absolute right-0.5 top-0 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500/15 px-1 font-mono text-[11px] font-semibold text-blue-300">
             {nodes.length}
           </span>
         }
@@ -185,9 +186,9 @@ export default function VerticalNavigationBar({
     >
       <RailButton icon={<ArrowLeft className="h-4 w-4" />} caption="Files" label="Back to all Klose files" onClick={onBack} />
       <Separator />
-      <RailButton icon={<Plus className="h-4 w-4" />} caption="Sketch" label="Add a sketch (N)" onClick={onAdd} accent />
-      <RailButton icon={<Undo className="h-4 w-4" />} caption="Undo" label="Undo (⌘Z)" onClick={onUndo} disabled={!canUndo} />
-      <RailButton icon={<Redo className="h-4 w-4" />} caption="Redo" label="Redo (⌘⇧Z)" onClick={onRedo} disabled={!canRedo} />
+      <RailButton icon={<Plus className="h-4 w-4" />} caption="New" label="Add a sketch (N)" onClick={onAdd} accent />
+      <RailButton icon={<Undo className="h-4 w-4" />} caption="Undo" label={`Undo (${MOD} Z)`} onClick={onUndo} disabled={!canUndo} />
+      <RailButton icon={<Redo className="h-4 w-4" />} caption="Redo" label={`Redo (${MOD} ⇧ Z)`} onClick={onRedo} disabled={!canRedo} />
       <Separator />
       <SketchList nodes={nodes} onSelectNode={onSelectNode} />
       <RailButton icon={<BookOpen className="h-4 w-4" />} caption="Context" label="Project context the agent reads: audience, brand, design notes" onClick={onToggleContext} />

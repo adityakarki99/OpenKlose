@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Paintbrush, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
@@ -12,6 +12,8 @@ type CaptureState = 'idle' | 'working' | 'done' | 'error';
 interface SketchToolbarProps {
   node: ComponentNode;
   zoom: number;
+  /** Screen pixels it has before it would run under the feedback tray. */
+  room?: number;
   hasPreview: boolean;
   /** Set on a live card whose page doesn't load klose-bridge.js: why picking an element isn't available. */
   pickUnavailable?: string;
@@ -22,6 +24,10 @@ interface SketchToolbarProps {
   /** Restyle an element with the repo's tokens. Absent where the preview isn't drawn from this sketch's code. */
   onStyle?: () => void;
   styling?: boolean;
+  /** True while the next click in the preview starts a comment. */
+  commenting?: boolean;
+  /** Whether there is code behind the preview to look at. */
+  canShowCode?: boolean;
   onScreenshot: (toClipboard: boolean) => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -35,7 +41,7 @@ interface SketchToolbarProps {
 }
 
 /** Closes a popover when the pointer goes down anywhere outside it. */
-function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: (byKey?: boolean) => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -45,7 +51,7 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, clo
       if (e.key !== 'Escape') return;
       // Close only the popover; the canvas would otherwise also deselect the sketch.
       e.stopPropagation();
-      close();
+      close(true);
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey);
@@ -256,8 +262,8 @@ export const SketchSizePanel: React.FC<{
     >
       <div role="group" aria-label="Frame size" className="flex w-[52px] flex-col items-center gap-1 rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-xl">
         {(['width', 'height'] as const).map((axis) => (
-          <label key={axis} className="flex w-full flex-col items-center rounded-lg px-0.5 py-1 hover:bg-app-surface-muted/10" title={axis === 'width' ? 'Frame width' : 'Frame height'}>
-            <span className="text-[10px] font-semibold text-app-muted">{axis === 'width' ? 'W' : 'H'}</span>
+          <label key={axis} className="flex w-full flex-col items-center rounded-lg px-0.5 py-1 focus-within:ring-2 focus-within:ring-blue-500/60 hover:bg-app-surface-muted/10" title={axis === 'width' ? 'Frame width' : 'Frame height'}>
+            <span className="text-[11px] font-semibold text-app-muted">{axis === 'width' ? 'W' : 'H'}</span>
             <input
               type="number"
               aria-label={axis === 'width' ? 'Frame width' : 'Frame height'}
@@ -323,6 +329,7 @@ export const SketchSizePanel: React.FC<{
 export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   node,
   zoom,
+  room,
   hasPreview,
   pickUnavailable,
   showCode,
@@ -331,6 +338,8 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   onComment,
   onStyle,
   styling = false,
+  commenting = false,
+  canShowCode = true,
   onScreenshot,
   onDuplicate,
   onDelete,
@@ -343,7 +352,34 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   const [classifying, setClassifying] = useState(false);
   const canCheckReuse = !STATIC && !!node.code && !node.url && node.status !== 'built';
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(open !== null, ref, () => setOpen(null));
+  // Wider than a narrow sketch, it grows to the left instead when the tray is in
+  // the way: at most until its right edge meets the sketch's.
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const now = ref.current?.offsetWidth ?? 0;
+    if (now !== width) setWidth(now);
+  });
+  const shift = room === undefined ? 0 : Math.min(0, Math.max(room - width, node.width * zoom - width));
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useDismiss(open !== null, ref, (byKey) => {
+    setOpen(null);
+    if (byKey) moreRef.current?.focus();
+  });
+  // The keyboard goes where the popover opened, so it can be used without a mouse.
+  useEffect(() => {
+    if (open) popoverRef.current?.querySelector<HTMLElement>('button:not(:disabled), input, textarea')?.focus();
+  }, [open]);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + step + items.length) % items.length;
+    items[next]?.focus();
+  };
   useEffect(() => setOpen(null), [node.id]);
 
   const btn = 'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-app-secondary hover:bg-app-surface-muted/10 hover:text-app-primary';
@@ -353,8 +389,8 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   return (
     <div
       ref={ref}
-      className="absolute bottom-full left-0 z-40 pb-2.5"
-      style={{ transform: `scale(${1 / zoom})`, transformOrigin: '0 100%' }}
+      className="absolute bottom-full left-0 z-40 w-max pb-2.5"
+      style={{ transform: `translateX(${shift / zoom}px) scale(${1 / zoom})`, transformOrigin: '0 100%' }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
@@ -367,12 +403,12 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
           </button>
         )}
         {hasPreview && (
-          <button type="button" className={btn} onClick={onComment} title="Click an element in the preview to attach your comment to it (C)">
+          <button type="button" className={`${btn} ${commenting ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} onClick={onComment} aria-pressed={commenting} title="Click an element in the preview to attach your comment to it (C)">
             <MessageSquarePlus size={15} /> Comment
           </button>
         )}
         {hasPreview && onStyle && (
-          <button type="button" className={`${btn} ${styling ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} onClick={onStyle} aria-pressed={styling} title="Click an element in the preview to change its colours, spacing and type with your tokens">
+          <button type="button" className={`${btn} ${styling ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} data-style-button onClick={onStyle} aria-pressed={styling} title="Click an element in the preview to change its colours, spacing and type with your tokens (S)">
             <Paintbrush size={15} /> Style
           </button>
         )}
@@ -389,17 +425,17 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
               {capture === 'working' ? <Loader2 size={15} className="animate-spin" /> : capture === 'done' ? <Check size={15} /> : <Camera size={15} />}
             </button>
             <Divider />
-            <button type="button" className={`${iconBtn} ${showCode ? 'text-blue-400' : ''}`} onClick={onToggleCode} aria-pressed={showCode} aria-label={showCode ? 'Show live preview' : 'Show preview code'} title={showCode ? 'Back to the live preview' : 'View the code behind this preview'}>
+            {canShowCode && <button type="button" className={`${iconBtn} ${showCode ? 'text-blue-400' : ''}`} onClick={onToggleCode} aria-pressed={showCode} aria-label={showCode ? 'Show live preview' : 'Show preview code'} title={showCode ? 'Back to the live preview' : 'View the code behind this preview'}>
               {showCode ? <Eye size={15} /> : <Code2 size={15} />}
-            </button>
+            </button>}
           </>
         )}
-        <button type="button" className={`${iconBtn} ${open === 'menu' ? 'bg-app-surface-muted/10 text-app-primary' : ''}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'menu'} onClick={() => setOpen(open === 'menu' ? null : 'menu')}>
+        <button ref={moreRef} type="button" className={`${iconBtn} ${open === 'menu' ? 'bg-app-surface-muted/10 text-app-primary' : ''}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'menu'} onClick={() => setOpen(open === 'menu' ? null : 'menu')}>
           <MoreHorizontal size={16} />
         </button>
 
         {open === 'menu' && (
-          <div role="menu" className="absolute right-0 top-full mt-1.5 flex w-56 flex-col rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-2xl">
+          <div ref={popoverRef} role="menu" aria-label="More actions" onKeyDown={onMenuKey} className="absolute right-0 top-full mt-1.5 flex w-56 flex-col rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-2xl">
             <button type="button" role="menuitem" className={menuItem} onClick={() => setOpen('details')}>
               <span className="flex items-center gap-2"><FileText size={14} /> Details…</span>
             </button>
@@ -445,19 +481,19 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         )}
 
         {open === 'details' && (
-          <div role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
             <SketchDetails key={node.id} node={node} onUpdate={onUpdate} />
           </div>
         )}
         {open === 'reuse' && canCheckReuse && (
-          <div className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
             <Suspense fallback={<p role="status" className="p-3 text-xs text-app-muted">Loading check…</p>}>
               <ComponentReusePanel code={node.code!} onClose={() => setOpen(null)} />
             </Suspense>
           </div>
         )}
         {open === 'lint' && onLint && (
-          <div className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
+          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal rounded-xl border border-app-border bg-app-surface-elevated shadow-2xl">
             <SketchLintPanel node={node} jevAvailable={jevAvailable} onLint={onLint} onClose={() => setOpen(null)} />
           </div>
         )}

@@ -1,0 +1,271 @@
+// How the canvas behaves in the hand, in a real browser: nothing hides what
+// you are working on, nothing you typed is lost, and it works from the
+// keyboard. Needs built web assets and Chromium, else it skips.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createKloseServer } from '../server/http.js';
+import * as store from '../server/store.js';
+
+let playwright;
+try {
+  playwright = await import('playwright');
+} catch {
+  // Not installed: the tests below skip.
+}
+const chromium = playwright?.chromium ?? playwright?.default?.chromium;
+const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'dist');
+const executable = chromium?.executablePath?.();
+const canRun = !!executable && existsSync(executable) && existsSync(path.join(publicDir, 'index.html'));
+const skip = canRun ? false : 'Chromium or built web assets unavailable';
+
+const CODE = `export default function Card() {
+  return <div className="p-6"><h1 className="text-xl">Card</h1><button className="mt-4 rounded px-3 py-1">Go</button></div>;
+}`;
+
+let browser, server, origin, cwd;
+before(async () => {
+  if (!canRun) return;
+  cwd = await mkdtemp(path.join(os.tmpdir(), 'klose-canvas-ui-'));
+  server = createKloseServer({ cwd, publicDir });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ executablePath: executable, headless: true });
+});
+after(async () => {
+  await browser?.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (cwd) await rm(cwd, { recursive: true, force: true });
+});
+
+/** Three sketches in a row, wider together than the window. */
+async function open({ viewport = { width: 1440, height: 900 }, comments = [] } = {}) {
+  const project = await store.createProject(cwd, 'UI');
+  const nodes = [];
+  for (const [i, name] of ['Left', 'Middle', 'Right'].entries()) {
+    nodes.push(await store.addNode(cwd, project.id, { name, code: CODE, x: 100 + i * 500, y: 100, width: 420, height: 300, comments: i === 0 ? comments : [] }));
+  }
+  const page = await browser.newPage({ viewport });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${origin}/canvas/${project.id}`);
+  const frame = (i) => page.locator(`[data-node-id="${nodes[i].id}"]`);
+  const preview = (i) => page.frameLocator(`[data-node-id="${nodes[i].id}"] iframe`);
+  await preview(2).getByRole('button', { name: 'Go' }).waitFor();
+  const pick = (i) => frame(i).click({ position: { x: 90, y: 10 } });
+  /**
+   * Picks the button in a preview with the mouse. Playwright leaves the
+   * canvas's zoom out when it places something inside a sandboxed frame, so
+   * the point is worked out from the frame's size on screen.
+   */
+  const point = async (i, picked) => {
+    const inFrame = frame(i).locator('iframe');
+    await page.waitForFunction((el) => getComputedStyle(el).pointerEvents === 'auto', await inFrame.elementHandle());
+    await preview(i).locator('body.sb-inspecting').waitFor({ state: 'attached' });
+    const box = await inFrame.boundingBox();
+    const at = await preview(i).getByRole('button', { name: 'Go' }).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight };
+    });
+    await page.mouse.click(box.x + box.width * at.x, box.y + box.height * at.y);
+    await picked.waitFor({ timeout: 5000 });
+  };
+  const stored = () => store.getProject(cwd, project.id);
+  const done = async () => {
+    assert.deepEqual(errors, []);
+    await page.close();
+  };
+  return { page, nodes, frame, preview, pick, point, stored, done };
+}
+
+async function eventually(fn, what, timeout = 8000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+  test(`a file opens with every sketch in view, clear of the rail and the tray (${viewport.width}px)`, { skip }, async () => {
+    const { page, frame, pick, done } = await open({ viewport });
+    const rail = await page.getByRole('navigation', { name: 'Canvas tools' }).boundingBox();
+    // A narrow window starts with the tray collapsed, and leaves the canvas to the sketches.
+    const trayElement = viewport.width < 1100 ? page.getByRole('region', { name: 'Feedback, collapsed' }) : page.getByRole('complementary', { name: 'Feedback' });
+    const tray = await trayElement.boundingBox();
+    for (const i of [0, 1, 2]) {
+      const box = await frame(i).boundingBox();
+      assert.ok(!overlap(box, rail), `sketch ${i} is under the rail`);
+      assert.ok(!overlap(box, tray), `sketch ${i} is under the tray`);
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
+    }
+    // Styling the sketch furthest right: the panel covers no sketch, and can be closed.
+    await pick(2);
+    const toolbar = await page.getByRole('toolbar', { name: 'Right actions' }).boundingBox();
+    assert.ok(!overlap(toolbar, tray), 'the toolbar runs under the tray');
+    if (viewport.width < 1100) return done();
+    await page.keyboard.press('s');
+    const panel = await page.getByRole('dialog', { name: 'Style' }).boundingBox();
+    for (const i of [0, 1, 2]) assert.ok(!overlap(await frame(i).boundingBox(), panel), `the Style panel covers sketch ${i}`);
+    await page.getByRole('button', { name: 'Close style' }).click({ timeout: 2000 });
+    assert.equal(await page.getByRole('button', { name: 'Style', exact: true }).evaluate((el) => el === document.activeElement), true, 'focus returns');
+    await done();
+  });
+}
+
+test('the Style panel also has a place when the tray is collapsed', { skip }, async () => {
+  const { page, pick, point, done } = await open();
+  await page.getByRole('button', { name: 'Collapse feedback' }).click();
+  await pick(1);
+  await page.getByRole('button', { name: 'Style', exact: true }).click();
+  const row = page.getByRole('dialog', { name: 'Style' }).getByRole('button', { name: /^Background/ });
+  await point(1, row);
+  await row.click({ timeout: 2000 });
+  await done();
+});
+
+test('a half-written comment survives looking at another sketch, and Escape', { skip }, async () => {
+  const { page, frame, pick, point, done } = await open();
+  await pick(0);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await point(0, page.getByRole('button', { name: 'Detach the element' }));
+  const box = page.locator('#feedback-composer');
+  await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+  await page.keyboard.type('Make it wider');
+  // What it is about stays in view while typing, and can be let go of.
+  await page.getByRole('button', { name: 'Detach the element' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('button', { name: 'Detach the element' }).count(), 0);
+  await page.keyboard.press('Escape');
+  assert.match(await frame(0).getAttribute('aria-label'), /selected/, 'the sketch is still selected');
+  await pick(1);
+  assert.equal(await box.inputValue(), '');
+  await pick(0);
+  assert.equal(await box.inputValue(), 'Make it wider');
+  await done();
+});
+
+test('a click leaves nothing to undo; Comment is a switch; Escape leaves the mode first', { skip }, async () => {
+  const { page, frame, pick, done } = await open();
+  await pick(0);
+  await pick(1);
+  assert.equal(await page.getByRole('button', { name: /^Undo/ }).isDisabled(), true);
+  const comment = page.getByRole('button', { name: 'Comment', exact: true });
+  await comment.click();
+  assert.equal(await comment.getAttribute('aria-pressed'), 'true');
+  await comment.click();
+  assert.equal(await comment.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('c');
+  await page.keyboard.press('Escape');
+  assert.equal(await comment.getAttribute('aria-pressed'), 'false');
+  assert.match(await frame(1).getAttribute('aria-label'), /selected/);
+  await page.keyboard.press('Escape');
+  assert.doesNotMatch(await frame(1).getAttribute('aria-label'), /selected/);
+  await done();
+});
+
+test('a sketch and its menu work from the keyboard', { skip }, async () => {
+  const { page, frame, done } = await open();
+  await frame(1).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('toolbar', { name: 'Middle actions' }).waitFor();
+  const more = page.getByRole('button', { name: 'More actions' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+  assert.match(await focused(), /^Details/);
+  await page.keyboard.press('End');
+  assert.match(await focused(), /^Delete/);
+  await page.keyboard.press('ArrowDown');
+  assert.match(await focused(), /^Details/, 'it wraps around');
+  await page.keyboard.press('Escape');
+  assert.equal(await more.evaluate((el) => el === document.activeElement), true);
+  assert.match(await frame(1).getAttribute('aria-label'), /selected/);
+  // The shortcuts dialog keeps the keyboard until it closes.
+  await page.keyboard.press('?');
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await dialog.waitFor();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await dialog.evaluate((el) => el.contains(document.activeElement)), true);
+  await page.keyboard.press('Escape');
+  await done();
+});
+
+test('a deleted comment comes back from the toast', { skip }, async () => {
+  const { page, pick, stored, done } = await open({ comments: [{ id: 'c1', text: 'First', createdAt: 1 }, { id: 'c2', text: 'Second', createdAt: 2 }] });
+  await pick(0);
+  await page.getByRole('button', { name: 'Delete comment 1' }).click();
+  await page.getByText('Deleted the comment.').waitFor();
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Delete comment 2' }).waitFor();
+  await page.getByRole('button', { name: 'All changes saved' }).waitFor();
+  assert.deepEqual((await stored()).nodes[0].comments.map((c) => c.id), ['c1', 'c2']);
+  await done();
+});
+
+test('project context is saved as it is typed, and Escape closes it', { skip }, async () => {
+  const { page, stored, done } = await open();
+  await page.getByRole('button', { name: /^Project context/ }).click();
+  await page.keyboard.type('For accountants');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog', { name: 'Project context' }).count(), 0);
+  await eventually(async () => (await stored()).projectContext?.projectDescription === 'For accountants', 'the context on disk');
+  await done();
+});
+
+test('an undrawn sketch is described where it will appear', { skip }, async () => {
+  const { page, stored, done } = await open();
+  await page.keyboard.press('n');
+  await page.getByRole('textbox', { name: 'What should this sketch be?' }).fill('An invoice table');
+  await page.keyboard.press('Tab');
+  await eventually(async () => (await stored()).nodes.at(-1).description === 'An invoice table', 'the description on disk');
+  await done();
+});
+
+test('a failed save says so, stays up, and clears once it works', { skip }, async () => {
+  const { page, pick, stored, done } = await open();
+  await page.route('**/api/projects/*', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : route.continue()));
+  await pick(0);
+  await page.keyboard.press('ArrowRight');
+  const toast = page.getByText("Couldn't save. Your changes are still in this tab.");
+  await toast.waitFor();
+  await page.unroute('**/api/projects/*');
+  await page.getByRole('status').getByRole('button', { name: 'Try again' }).click();
+  await eventually(async () => (await stored()).nodes[0].x === 120, 'the retried save');
+  await toast.waitFor({ state: 'detached' });
+  await done();
+});
+
+test('switching the theme repaints the previews, and light chips are readable', { skip }, async () => {
+  const { page, nodes, preview, stored, done } = await open();
+  const project = await stored();
+  await store.updateNode(cwd, project.id, nodes[1].id, { step: 2, state: 'error' });
+  await page.getByText('2 · error').waitFor();
+  const surface = () => preview(0).locator('body').evaluate(() => [document.documentElement, document.body].map((el) => getComputedStyle(el).backgroundColor).find((c) => c !== 'rgba(0, 0, 0, 0)'));
+  const dark = await surface();
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await eventually(async () => (await surface()) === 'rgb(255, 255, 255)', 'white previews');
+  assert.equal(await page.getByText('2 · error').evaluate((el) => getComputedStyle(el).color), 'rgb(3, 105, 161)');
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await eventually(async () => (await surface()) === dark, 'dark previews again');
+  await done();
+});
+
+test('a file that will not open says why and offers another try', { skip }, async () => {
+  const page = await browser.newPage();
+  await page.goto(`${origin}/canvas/11111111-1111-4111-8111-111111111111`);
+  await page.getByRole('heading', { name: "This file didn't open" }).waitFor();
+  assert.notEqual((await page.getByRole('alert').innerText()).trim(), '');
+  await page.getByRole('button', { name: 'Try again' }).waitFor();
+  await page.getByRole('button', { name: 'All files' }).click();
+  await page.waitForURL('**/projects');
+  await page.close();
+});

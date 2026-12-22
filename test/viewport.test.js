@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundsOf, clampZoom, fitView, isEditableTarget, stepZoom, zoomAround, MAX_ZOOM, MIN_ZOOM } from '../lib/viewport.js';
+import { boundsOf, clampZoom, fitView, freeArea, isEditableTarget, stepZoom, zoomAround, MAX_ZOOM, MIN_ZOOM } from '../lib/viewport.js';
 
 test('zoom is clamped to the supported range', () => {
   assert.equal(clampZoom(10), MAX_ZOOM);
@@ -54,4 +54,22 @@ test('typing targets are recognised so shortcuts leave them alone', () => {
   assert.equal(isEditableTarget({ tagName: 'IFRAME' }), true);
   assert.equal(isEditableTarget({ tagName: 'BUTTON' }), false);
   assert.equal(isEditableTarget(null), false);
+});
+
+test('fitting keeps clear of what floats over the canvas, and may use the margin before it', () => {
+  const insets = { left: 100, top: 50, right: 400, bottom: 50 };
+  const margin = { left: 200, top: 80 };
+  const viewport = { width: 1400, height: 900 };
+  assert.deepEqual(freeArea(viewport, insets), { x: 100, y: 50, width: 900, height: 800 });
+  const rect = { x: 0, y: 0, width: 1800, height: 600 };
+  const view = fitView(rect, viewport, { padding: 0, insets, margin });
+  assert.equal(view.zoom, 0.5);
+  // On screen, the rectangle starts where the free area does.
+  assert.equal(0 - view.scrollLeft, 100);
+  assert.equal(0 - view.scrollTop, 80, 'it would sit lower, but the canvas starts at most a margin down');
+  assert.equal(zoomAround({ zoom: 1, scrollLeft: -200, scrollTop: 0 }, 0.5, { x: 0, y: 0 }, margin).scrollLeft, -100);
+});
+
+test('a window too narrow for the side panels is fitted as if they were not there', () => {
+  assert.deepEqual(freeArea({ width: 390, height: 844 }, { left: 100, right: 400 }), { x: 0, y: 0, width: 390, height: 844 });
 });

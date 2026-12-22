@@ -4,6 +4,7 @@ import { BASE_URL, STATIC } from '../../lib/mode';
 import { loadThemeCss as loadFolderThemeCss } from '../../lib/folderBackend';
 import * as LucideReact from 'lucide-react';
 import { readStyleTargets } from '../../lib/targeting.js';
+import { useSettings } from '../../contexts/SettingsContext';
 import type { PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
 
 interface PreviewProps {
@@ -240,6 +241,15 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     };
   }, []);
 
+  // Switching the canvas between light and dark repaints the surface too. The
+  // theme reaches the page in an effect of its provider, which runs after this.
+  const { themeMode } = useSettings().settings;
+  useEffect(() => {
+    if (!ready) return;
+    const frame = window.requestAnimationFrame(() => postToFrame({ type: 'surface', color: resolveSurfaceColor() }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready, themeMode, postToFrame, resolveSurfaceColor]);
+
   // Declared before the render effect so the tokens reach the sandbox first.
   useEffect(() => {
     if (!ready || themeCss === null) return;
@@ -283,6 +293,8 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       <iframe
         ref={iframeRef}
         title="Sketch preview"
+        // Tab goes to the sketch first; its preview is a stop once it can be used.
+        tabIndex={interactive ? 0 : -1}
         sandbox="allow-scripts"
         src={`${BASE_URL}preview.html`}
         allowTransparency

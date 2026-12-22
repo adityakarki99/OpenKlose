@@ -21,6 +21,8 @@ import { harnessSetting, sketchSetting, writeSettings } from '../server/settings
 import * as share from '../server/share.js';
 import { DEFAULT_MAP_PROJECT, defaultDevServer, detectRouters, discoverRoutes, harnessPathOf, planMap } from '../server/routes.js';
 import { openOnline } from '../server/open.js';
+import { STAGE_FILE } from '../server/stageCore.js';
+import { StageError, initStage, resetStage, runStage, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
 import {
   defaultHubOptions,
   findHub,
@@ -89,6 +91,9 @@ Canvas data
   harness       Render real built components on the canvas through your dev
                 server, and sketches with their real imports (on by default;
                 auto on|off, sketches real|sandbox, accept, init, sync)
+  stage         Run the real app for the canvas with stand-ins for its data,
+                login and services, so its pages can be used without touching
+                anything real (Vite, Next.js, or a command you give)
   lint          Audit real source files: literal colours, radii and shadows
                 where the repo has a token for them
   routes        List the app's routes (expo-router, Next.js, React Router)
@@ -103,6 +108,59 @@ Run "klose help <command>" for its options. Commands run from a subfolder act
 on the nearest parent with a .klose/ or .git.`;
 
 const COMMAND_HELP = {
+  stage: `Usage: klose stage up [--json]
+       klose stage status | down | reset [--json]
+       klose stage requests [--refused] [--json]
+       klose stage init
+
+Runs this repo's real app for the canvas, with everything it reaches for
+outside itself answered by stand-ins from ${STAGE_FILE}. Its pages can then
+be opened, clicked through and commented on without a database, a login or a
+real email going out. Vite and Next.js apps start by themselves; for anything
+else give "command".
+
+  up        Starts it in the background (and writes ${STAGE_FILE} the
+            first time), then says where it is. This runs the repo's own code,
+            as "npm run dev" does.
+  status    Whether it is running, and what the app asked for that nothing
+            answered.
+  requests  Every request so far and who answered it: a stand-in, the app
+            itself, a host in "allow", or nobody (refused). --refused lists
+            only those: they are the stand-ins still to write.
+  reset     Puts all stand-in data back to how the file has it.
+  down      Stops it.
+  init      Only writes the first ${STAGE_FILE}.
+
+${STAGE_FILE}, all optional but "port":
+  "requests": { "GET /api/me": { "body": { "name": "Ada" } },
+                "POST https://api.mail.com/send": { "status": 202 } }
+            An answer has status, body, headers, delay (ms). ":id" is one part
+            of a path, a last "*" the rest. A list of answers changes over
+            time: { "after": "POST /api/venues/:id/select", "body": … } counts
+            from when that request was made.
+  "data":     { "/api/events": [ { "id": "1", "name": "Launch" } ] }
+            A list that behaves like an API: GET it or one of it, POST adds,
+            PATCH and PUT change, DELETE removes. { "items": […], "key": "id",
+            "wrap": "events" } when the answer is { "events": […] }.
+  "answers":  "klose.stage/answers.mjs", for what lists can't imitate:
+            export default { "POST /api/events/:id/venues":
+              ({ params, body, query, data }) => ({ status: 201, body: … }) }
+            "data" holds the lists above, and keeps what you change in them.
+            Return nothing to let the entries above answer.
+  "localStorage", "sessionStorage", "cookies": what the browser starts with,
+            for an app that keeps its login there.
+  "env":      variables for the dev server, over the ones in .env files.
+  "modules":  { "@/lib/db": "klose.stage/db.ts" } swaps what the app imports
+            for a file you write: a package, an alias or a file in the repo.
+  "allow":    hosts it may really reach. Google Fonts always may.
+  "states":   { "empty": { "data": { "/api/events": [] } } } the same app with
+            something different. A card with that "state" shows it.
+  "command":  "npm run dev -- --port {port}"
+  "port":     where the stage itself is.
+
+The file is read again when it changes. The app can't connect to any other
+machine from Node; it still can to programs on this one, such as a local
+database, so give a page that writes to one a stand-in module.`,
   routes: `Usage: klose routes [--json]
 
 Lists the app's routes, read off its files (nothing is run): expo-router
@@ -578,7 +636,10 @@ async function writeKloseGitignore(targetRoot, ignoreProjects) {
   }
   const wanted = [...KLOSE_GITIGNORE, ...(ignoreProjects ? ['projects/'] : [])];
   const missing = wanted.filter((l) => !lines.includes(l));
-  if (missing.length) await writeFile(file, [...lines, ...missing].join('\n') + '\n', 'utf-8');
+  if (missing.length) {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, [...lines, ...missing].join('\n') + '\n', 'utf-8');
+  }
   return lines.includes('projects/') || ignoreProjects;
 }
 
@@ -1986,6 +2047,74 @@ async function cmdFlow(args) {
   }
 }
 
+// ----------------------------------------------------------------- stage
+
+const WHO = { 'stand-in': 'stand-in', app: 'the app', allowed: 'really asked', refused: 'NO ANSWER', unanswered: 'NO ANSWER' };
+
+function printStage(status) {
+  if (status.phase === 'stopped') return console.log('The stage is not running. Start it with: klose stage up');
+  if (status.phase === 'failed') {
+    console.log(`Your app didn't start. The end of its log (${path.relative(process.cwd(), stageLogFile(root))}):`);
+    for (const line of status.log || []) console.log(`  ${line}`);
+    return;
+  }
+  console.log(status.phase === 'ready' ? `Your app is on the stage at ${status.url}` : `Your app is starting at ${status.url}`);
+  if (status.states.length) console.log(`States: ${status.states.join(', ')} (http://s-${status.states[0]}.localhost:${status.port})`);
+  if (status.problem) console.log(`The last change to ${STAGE_FILE} was not taken in: ${status.problem}`);
+  if (status.refused) console.log(`${status.refused} request${status.refused === 1 ? '' : 's'} had no stand-in: klose stage requests --refused`);
+}
+
+async function cmdStage(args) {
+  const [sub, ...rest] = args;
+  const json = hasFlag(rest, '--json');
+  try {
+    switch (sub) {
+      case 'run':
+        return await runStage(root, { bridgeFile: path.join(packageRoot, 'web', 'dist', 'klose-bridge.js') });
+      case 'init': {
+        const { created } = await initStage(root);
+        return console.log(created ? `Wrote ${STAGE_FILE}.` : `${STAGE_FILE} is already here.`);
+      }
+      case 'up': {
+        await writeKloseGitignore(root, false);
+        const status = await startStage(root, { cli: __filename });
+        if (json) printJson(status);
+        else printStage(status);
+        if (status.phase === 'failed') process.exitCode = 1;
+        return;
+      }
+      case 'status': {
+        const status = await stageStatus(root);
+        if (json) printJson(status);
+        else printStage(status);
+        if (status.phase === 'stopped') process.exitCode = 1;
+        return;
+      }
+      case 'down': {
+        const was = await stopStage(root);
+        return json ? printJson({ stopped: was }) : console.log(was ? 'The stage is stopped.' : 'The stage was not running.');
+      }
+      case 'reset': {
+        const status = await resetStage(root);
+        return json ? printJson(status) : console.log('All stand-in data is back to how it started. Reload the cards to see it.');
+      }
+      case 'requests': {
+        const { requests } = await stageRequests(root);
+        const list = hasFlag(rest, '--refused') ? requests.filter((r) => r.by === 'refused' || r.by === 'unanswered') : requests;
+        if (json) return printJson({ requests: list });
+        if (!list.length) return console.log(hasFlag(rest, '--refused') ? 'Everything the app asked for has an answer.' : 'The app has not asked for anything yet.');
+        for (const r of list) console.log(`${WHO[r.by].padEnd(12)} ${String(r.status || '').padEnd(4)} ${r.method} ${r.url}${r.from === 'server' ? '  (from the server)' : ''}${r.count > 1 ? `  ×${r.count}` : ''}`);
+        return;
+      }
+      default:
+        fail(`${sub ? `unknown stage subcommand "${sub}"` : 'missing stage subcommand'}\n\n${COMMAND_HELP.stage}`);
+    }
+  } catch (err) {
+    if (err instanceof StageError) fail(err.message);
+    throw err;
+  }
+}
+
 // ------------------------------------------------------------------ main
 
 async function cmdOpen(args) {
@@ -2026,6 +2155,7 @@ const COMMANDS = {
   resolve: cmdResolve,
   flow: cmdFlow,
   share: cmdShare,
+  stage: cmdStage,
 };
 
 async function main() {

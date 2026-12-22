@@ -64,6 +64,9 @@ stage with the Node inside the app (`scripts/check-stage.mjs`). Publish the draf
 To build the installers without releasing anything, run the workflow by hand. They are uploaded
 as workflow artifacts.
 
+If every installer was built but drafting the release failed, run the workflow by hand on `main`
+with that run's id as `finish_run`. It drafts the release from the installers already built.
+
 | Secret / variable | What it turns on |
 |---|---|
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | Developer ID signing. Without it the app is ad-hoc signed: it runs, but a browser download needs right-click → Open once. `install.sh` downloads with curl, which never adds the quarantine flag, so it avoids that step. |

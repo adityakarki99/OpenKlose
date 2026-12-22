@@ -10,6 +10,10 @@ name: Release (desktop app)
 # Run it by hand (Actions → Run workflow) to build the installers as workflow
 # artifacts without releasing anything.
 #
+# If a tagged run built every installer and then failed to draft the release,
+# run it by hand on main with that run's id: it drafts the release from the
+# installers already built, and builds nothing.
+#
 # Optional secrets — each one only turns something on:
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD     Developer ID signing (base64 .p12)
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID           notarization (app-specific password)
@@ -29,6 +33,11 @@ on:
   push:
     tags: ['klose-app-v*']
   workflow_dispatch:
+    inputs:
+      finish_run:
+        description: 'Id of a tagged run whose builds all passed: draft its release without building again'
+        type: string
+        default: ''
 
 concurrency:
   group: release-app-${{ github.ref }}
@@ -41,22 +50,35 @@ jobs:
   verify:
     if: github.repository == 'adityakarki99/OpenKlose'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - id: version
         name: Version, and that the tag matches it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINISH_RUN: ${{ inputs.finish_run }}
         run: |
+          if [ -n "$FINISH_RUN" ]; then
+            bash apps/desktop/scripts/check-finished-run.sh "$FINISH_RUN" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           VERSION="$(node -p "require('./package.json').version")"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "klose-app-v$VERSION" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match package.json version $VERSION (expected klose-app-v$VERSION)"
             exit 1
           fi
+          echo "tag=klose-app-v$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify
+    if: ${{ !inputs.finish_run }}
     name: build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -227,20 +249,33 @@ jobs:
 
   release:
     needs: [verify, build]
-    if: github.ref_type == 'tag'
+    # `build` is skipped when finishing an earlier run, which would skip this too.
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' &&
+      (inputs.finish_run || (github.ref_type == 'tag' && needs.build.result == 'success')) }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
+      actions: read
     env:
       VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+
+      # The install scripts of the release itself, also when main has moved on.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+          path: tagged
 
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+          run-id: ${{ inputs.finish_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Updater manifest, checksums, install scripts
         run: |
@@ -254,7 +289,7 @@ jobs:
             '
             rm latest-*.json
           fi
-          cp ../apps/desktop/install.sh ../apps/desktop/install.ps1 .
+          cp ../tagged/apps/desktop/install.sh ../tagged/apps/desktop/install.ps1 .
           # The same installers under names that stay put from release to
           # release, for releases/latest/download/… links on the website.
           cp "Klose_${VERSION}_aarch64.dmg" Klose-mac-apple-silicon.dmg
@@ -265,50 +300,9 @@ jobs:
           test "$(ls Klose_*.dmg | wc -l)" -eq 2
           test "$(ls Klose_*-setup.exe | wc -l)" -eq 1
 
-      # A draft: a person checks it and presses Publish. Published, it is the
-      # "Latest" release, which is what install.sh, install.ps1 and the app's
-      # updater all follow (npm releases are never marked Latest).
       - name: Release notes
         run: |
-          # The install lines, direct links for each platform, and the prompts
-          # to try first (the same three the app and the CLI suggest).
-          node --input-type=module -e '
-            import { SUGGESTED_PROMPTS } from "./server/prompts.js";
-            import { writeFileSync } from "node:fs";
-            const repo = process.env.GITHUB_REPOSITORY;
-            const tag = process.env.GITHUB_REF_NAME;
-            const latest = `https://github.com/${repo}/releases/latest/download`;
-            const here = `https://github.com/${repo}/releases/download/${tag}`;
-            writeFileSync("notes.md", [
-              "## Install",
-              "",
-              "**macOS** — paste into Terminal:",
-              "",
-              "```sh",
-              `curl -fsSL ${latest}/install.sh | sh`,
-              "```",
-              "",
-              "**Windows** — paste into PowerShell:",
-              "",
-              "```powershell",
-              `irm ${latest}/install.ps1 | iex`,
-              "```",
-              "",
-              "Either one fetches the right build, checks it against `SHA256SUMS`, installs it and opens it. Or download it yourself: " +
-                `[Mac (Apple Silicon)](${here}/Klose-mac-apple-silicon.dmg) · [Mac (Intel)](${here}/Klose-mac-intel.dmg) · [Windows](${here}/Klose-windows-setup.exe). ` +
-                "Not sure which Mac you have? Apple menu → About This Mac: a chip called Apple M-something is Apple Silicon. " +
-                "If macOS says the app can't be checked, right-click Klose.app → Open, once.",
-              "",
-              "Already installed? Klose updates itself.",
-              "",
-              "## Then, in Claude Code",
-              "",
-              "Setup opens on first launch and takes a minute. After that, in a repo you use Claude Code in, try one of:",
-              "",
-              ...SUGGESTED_PROMPTS.map((p) => `- \`${p.prompt}\` — ${p.hint}`),
-              "",
-            ].join("\n"));
-          '
+          node apps/desktop/scripts/release-notes.mjs "$GITHUB_REPOSITORY" "$TAG" > notes.md
           cat notes.md
 
       # A draft: a person checks it and presses Publish. Published, it is the
@@ -318,7 +312,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$TAG" dist/* --verify-tag \
             --draft --latest \
             --title "Klose desktop $VERSION" \
             --notes-file notes.md

@@ -122,7 +122,7 @@ that build:
   close, so the CLI never reads a half-written project.
 - The services (`services/projectService.ts` and friends) check `STATIC` and answer from
   `lib/folderBackend.ts`. What needs a process next to the repo says so: the component index,
-  Jev, the token check and "Save to repo" stay with the CLI, and the UI hides the buttons.
+  Jev, the token check and "Export to repo" stay with the CLI, and the UI hides the buttons.
 - Design tokens: the CSS half of `server/theme.js` moved to `server/themeParse.js`, also
   dependency-free, and `folderBackend.loadThemeCss` walks the folder for stylesheets and entry
   HTML the same way `theme.js` walks the disk. A Tailwind v3 `tailwind.config.js` is code the

@@ -269,3 +269,14 @@ test('a file that will not open says why and offers another try', { skip }, asyn
   await page.waitForURL('**/projects');
   await page.close();
 });
+
+test('exporting to the repo is named apart from saving, and says when it is done', { skip }, async () => {
+  const { page, stored, done } = await open();
+  await page.getByRole('button', { name: 'All changes saved' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Use MCP' }).count(), 0, 'no button for what is not built');
+  await page.getByRole('button', { name: /^Export to repo/ }).click();
+  await page.getByText(/^Exported · \d+ files$/).waitFor();
+  const { dir } = (await stored()).savedToRepo;
+  assert.ok(existsSync(path.join(cwd, dir, 'README.md')));
+  await done();
+});

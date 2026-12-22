@@ -1,7 +1,7 @@
 /**
  * What the services call in the hosted canvas instead of the server's API:
  * the same operations, answered from the open repo folder. Jev, the
- * component index, lint and "save to repo" need the server or the CLI, and
+ * component index, lint and "export to repo" need the server or the CLI, and
  * say so.
  */
 import type { ComponentNode, Project, RepoSave } from '../types';
@@ -16,7 +16,7 @@ function session() {
   return s;
 }
 
-// Exports happen through the CLI here, so a project is never "saved to the repo" from this canvas.
+// Exports happen through the CLI here, so a project is never exported to the repo from this canvas.
 const CANVAS_ONLY: RepoSave = { state: 'canvas', dir: null, savedAt: null, files: 0 };
 
 function present(record: Record<string, unknown>): Project {

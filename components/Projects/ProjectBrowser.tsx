@@ -20,20 +20,20 @@ const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_64px_96px_56px_140px_72px_48px] i
  */
 const RepoCell = ({ repo, isSaving, onSave }: { repo?: RepoSave; isSaving: boolean; onSave: (e: React.MouseEvent) => void }) => {
     // The hosted canvas leaves writing files into the repo to the CLI.
-    if (!canSaveToRepo) return <span className="text-xs text-app-subtle" title="Save to the repo with: npx klose project export">—</span>;
+    if (!canSaveToRepo) return <span className="text-xs text-app-subtle" title="Export to the repo with: npx klose project export">—</span>;
     if (isSaving) {
         return (
             <span className="flex items-center gap-1.5 text-xs text-app-muted">
                 <Loader2 size={12} className="animate-spin" />
-                Saving…
+                Exporting…
             </span>
         );
     }
     if (repo?.state === 'saved') {
         return (
-            <span className="flex items-center gap-1 text-xs text-emerald-400" title={`Saved to ${repo.dir}`}>
+            <span className="flex items-center gap-1 text-xs text-emerald-400" title={`Exported to ${repo.dir}`}>
                 <Check size={13} />
-                Saved
+                Exported
             </span>
         );
     }
@@ -41,11 +41,11 @@ const RepoCell = ({ repo, isSaving, onSave }: { repo?: RepoSave; isSaving: boole
         return (
             <button
                 onClick={onSave}
-                title={`The canvas changed since it was saved to ${repo.dir}`}
+                title={`The canvas changed since it was exported to ${repo.dir}`}
                 className="flex items-center gap-1.5 rounded-md bg-amber-400/15 px-2 py-1 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-400/25"
             >
                 <CircleDot size={11} />
-                Changed · Save
+                Changed · Export
             </button>
         );
     }
@@ -56,7 +56,7 @@ const RepoCell = ({ repo, isSaving, onSave }: { repo?: RepoSave; isSaving: boole
             className="flex items-center gap-1.5 rounded-md border border-dashed border-app-border-strong px-2 py-1 text-xs font-medium text-app-secondary transition-colors hover:border-ceko-accent/60 hover:text-app-primary"
         >
             <FolderDown size={11} />
-            Save to repo
+            Export to repo
         </button>
     );
 };
@@ -339,7 +339,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
             const { repo } = await saveProjectToRepo(id);
             setProjects(prev => prev.map(p => (p.id === id ? { ...p, repo } : p)));
         } catch (err) {
-            setError(err instanceof Error ? `Couldn't save to the repo: ${err.message}` : "Couldn't save to the repo");
+            setError(err instanceof Error ? `Couldn't export to the repo: ${err.message}` : "Couldn't export to the repo");
             console.error(err);
         } finally {
             setSavingId(null);
@@ -398,7 +398,7 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject, onNewPro
                 <div>
                     {repoName && <div className="mb-1 text-xs font-medium text-app-muted">{repoName}</div>}
                     <h1 className="text-2xl font-bold tracking-tight text-app-primary">Klose files</h1>
-                    <p className="mt-1 text-sm text-app-muted">One file per canvas. Save one to the repo to keep it as a planning doc.</p>
+                    <p className="mt-1 text-sm text-app-muted">One file per canvas. Export one to the repo to keep it as a planning doc.</p>
                 </div>
                 <Button
                     variant="primary"

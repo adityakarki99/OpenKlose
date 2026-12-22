@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsRight, Copy, Loader2, MessageSquare, Plug, RotateCcw, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, ChevronRight, ChevronsRight, Copy, Loader2, MessageSquare, RotateCcw, Send, Sparkles, Trash2, X } from 'lucide-react';
 import type { Comment, CommentTriage, ComponentNode, SelectedElementInfo } from '../../types';
 import {
   buildFeedbackText,
@@ -214,7 +214,7 @@ const ResolvedRow: React.FC<{ comment: Comment; onReopen: () => void; onDelete: 
  * only the cards are solid, and the space between them passes clicks through.
  * Below the list, one floating panel holds the chat box — with the selected
  * sketch as a tag inside it, which is also the filter — and the copy row
- * (copy, Use MCP, collapse). Collapsed, it is a summary as wide as the open
+ * (copy, Triage when Jev is set up, collapse). Collapsed, it is a summary as wide as the open
  * tray at the canvas's top right: the open-comment count (click to open) and
  * "Copy for agent".
  */
@@ -580,18 +580,7 @@ export const FeedbackTray: React.FC<FeedbackTrayProps> = ({
               {triaging ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               Triage
             </button>
-          ) : (
-            /* Hand comments to the agent over MCP instead of the clipboard. Not built yet. */
-            <button
-              type="button"
-              disabled
-              className="flex h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-app-border px-3 text-[13px] font-medium text-app-secondary hover:bg-app-surface-muted/10 disabled:cursor-not-allowed disabled:opacity-50"
-              title="Coming soon: send feedback to the agent over MCP"
-            >
-              <Plug size={14} />
-              Use MCP
-            </button>
-          )}
+          ) : null}
           <button
             type="button"
             onClick={() => onOpenChange(false)}

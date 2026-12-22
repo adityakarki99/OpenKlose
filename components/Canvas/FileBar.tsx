@@ -165,7 +165,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
       const { repo: saved } = await saveProjectToRepo(projectId);
       setProjects((list) => list && list.map((p) => (p.id === projectId ? { ...p, repo: saved } : p)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed');
+      setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
       setIsSaving(false);
     }
@@ -209,7 +209,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
               tabIndex={active ? 0 : -1}
               onClick={() => !active && onNavigate(`/canvas/${tab.id}`)}
               onKeyDown={(e) => handleTabKeyDown(e, index)}
-              title={tab.changed ? `${tab.name} — changed since it was saved to the repo` : tab.name}
+              title={tab.changed ? `${tab.name} — changed since it was exported to the repo` : tab.name}
               className={`group/tab flex min-w-0 items-center gap-2 border-r border-app-border px-3 ${
                 active ? 'bg-app-bg text-app-primary' : 'cursor-pointer text-app-secondary hover:text-app-primary'
               }`}
@@ -225,7 +225,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
               <span className="relative -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center">
                 {/* Like an editor's unsaved dot: the repo copy is behind the canvas. */}
                 {tab.changed && (
-                  <span className="h-2 w-2 rounded-full bg-amber-400 group-hover/tab:hidden group-focus-within/tab:hidden" aria-label="Changed since saved to the repo" />
+                  <span className="h-2 w-2 rounded-full bg-amber-400 group-hover/tab:hidden group-focus-within/tab:hidden" aria-label="Changed since exported to the repo" />
                 )}
                 <button
                   onClick={(e) => handleClose(e, tab.id)}
@@ -254,7 +254,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
       <div className="flex shrink-0 items-center gap-2.5 px-3">
         {error ? (
           <span className="max-w-[260px] truncate text-xs text-red-400" title={error} role="alert">
-            Couldn't save: {error}
+            Couldn't export: {error}
           </span>
         ) : (
           repo?.dir && <span className="hidden font-mono text-xs text-app-muted lg:inline">{repo.dir}/</span>
@@ -262,33 +262,33 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
         {!canSaveToRepo ? null : isSaving ? (
           <span className="flex items-center gap-1.5 text-xs text-app-secondary">
             <Loader2 size={12} className="animate-spin" />
-            Saving…
+            Exporting…
           </span>
         ) : repo?.state === 'saved' ? (
-          <span className="flex items-center gap-1 text-xs text-emerald-300" title={`Saved to ${repo.dir}/`}>
+          <span className="flex items-center gap-1 text-xs text-emerald-300" title={`Exported to ${repo.dir}/`}>
             <Check size={12} />
-            Saved · {repo.files} file{repo.files === 1 ? '' : 's'}
+            Exported · {repo.files} file{repo.files === 1 ? '' : 's'}
           </span>
         ) : (
           <>
           {repo?.state === 'changed' && (
             <span className="flex items-center gap-1.5 text-xs text-amber-300">
               <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
-              Changed since saved
+              Changed since export
             </span>
           )}
           <button
             onClick={handleSaveToRepo}
             title={
               repo?.state === 'changed'
-                ? `The canvas changed since it was saved to ${repo.dir}/`
+                ? `The canvas changed since it was exported to ${repo.dir}/`
                 : 'Write this file into the repo: a README plus one .tsx per sketch'
             }
-            className="flex items-center gap-1.5 rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
+            className="flex min-h-6 items-center gap-1.5 rounded-md border border-app-border px-2.5 py-1 text-xs font-medium text-app-secondary transition-colors hover:border-app-border-strong hover:bg-app-surface-muted/10 hover:text-app-primary"
           >
             <FolderDown size={12} />
-            {repo?.state === 'changed' ? 'Save changes' : 'Save to repo'}
-            <span className="rounded bg-black/20 px-1 text-[11px]">{SAVE_SHORTCUT}</span>
+            {repo?.state === 'changed' ? 'Export again' : 'Export to repo'}
+            <span className="text-[11px] text-app-muted">{SAVE_SHORTCUT}</span>
           </button>
           </>
         )}

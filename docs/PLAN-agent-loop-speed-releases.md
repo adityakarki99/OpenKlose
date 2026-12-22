@@ -158,8 +158,8 @@ Two options, cheapest first:
   `.claude/settings.json` that runs `klose feedback --project=… --brief` and injects "N open comments
   on the canvas" into the prompt context when N > 0. Config only, no server change, and it answers
   "why did the user open /klose" before the skill even loads.
-- An MCP server. The feedback tray already has a disabled **Use MCP** button
-  (`components/Sidebar/FeedbackTray.tsx` line 478). MCP would give typed tools (no shell quoting, no
+- An MCP server. The feedback tray's disabled **Use MCP** button is gone until this exists;
+  it comes back beside **Copy** (`components/Sidebar/FeedbackTray.tsx`). MCP would give typed tools (no shell quoting, no
   JSON-in-argv), resources (the project as a document the model can read), and server-initiated
   notifications. It costs a protocol implementation; the official SDK is a runtime dependency, which
   the zero-deps rule forbids, but MCP over stdio is JSON-RPC with a handful of methods and can be

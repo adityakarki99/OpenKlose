@@ -454,9 +454,9 @@ to 2 MB) is shown when the page can't be reached.
 export writes one .tsx per sketch (its preview code, with a header naming the
 sketch and project) plus a README.md carrying descriptions, notes, status and
 pending comments — a planning doc you can commit and build from. Defaults to
-the folder it was last saved to, else docs/klose/<project-slug>/; --out is
-relative to where you run the command. The canvas shows each project as Saved,
-Changed since, or not in the repo yet, and its "Save to repo" does the same.
+the folder it was last exported to, else docs/klose/<project-slug>/; --out is
+relative to where you run the command. The canvas shows each project as Exported,
+Changed since, or not in the repo yet, and its "Export to repo" does the same.
 
 lint reads the preview code's class names and the tokens "klose theme" found
 (never the code or the repo's source) and lists the stock palette colours,

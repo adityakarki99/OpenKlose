@@ -27,5 +27,5 @@
     "noEmit": true
   },
   // The desktop app has its own build (Rust, and a copy of this package).
-  "exclude": ["node_modules", "apps"]
+  "exclude": ["node_modules", "apps", "test/fixtures/next-app"]
 }

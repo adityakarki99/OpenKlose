@@ -3,20 +3,24 @@
 // the address the canvas frames live in server/harnessCore.js.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   GENERATED_HEADER,
   HARNESS_CONFIG_FILE,
   DEFAULT_EXPO_DEV_SERVER,
   DEFAULT_HARNESS_PATH,
+  DEFAULT_NEXT_HARNESS_PATH,
   DEFAULT_SKETCH_DIR,
   DEFAULT_VITE_DEV_SERVER,
   REGISTRY_FILE,
+  harnessKey,
+  pageSlug,
   registryKey,
   sketchFile,
   validateHarnessConfig,
 } from './harnessCore.js';
+import { nextDevServer, nextHarnessDir, nextOwnLayout, nextPageExtension, nextRouter, planModule } from './nextApp.js';
 import { mapRelativeImports } from './sketchImports.js';
 import { harnessSetting, sketchSetting } from './settings.js';
 import { acceptSketches, isTrusted, readTrust } from './sketchTrust.js';
@@ -137,13 +141,15 @@ export function collectRegistryKeys(projects, config) {
 
 // Metro can't import a path chosen at runtime, so the Expo registry is static
 // `require`s. Vite wants ES modules: a dynamic `import()` per component, which
-// also keeps one broken file from taking the whole harness page down.
+// also keeps one broken file from taking the whole harness page down. In a
+// Next.js repo nothing imports this file: each component has a page of its own
+// (see "Next.js" below), and the registry is the list of them.
 //
 // `sketchKeys` are sketches written into the repo (see "Sketches" below). A
 // sketch is found the way the sandbox finds it: the named export, else the
 // default export, else the first component the file exports.
 function registrySource(keys, framework = 'expo', sketchKeys = []) {
-  const vite = framework === 'vite';
+  const vite = framework !== 'expo';
   const sketches = new Set(sketchKeys);
   const lines = [...new Set([...keys, ...sketchKeys])].sort().map((key) => {
     const [file, exp] = key.split('#');
@@ -204,8 +210,12 @@ export function sketchSource(node, config) {
   const dir = config.sketchDir || DEFAULT_SKETCH_DIR;
   const up = '../'.repeat(dir.split('/').length);
   let code = mapRelativeImports(node.code, (spec) => `${up}${spec.slice(2)}`);
-  // The sandbox hands every sketch `React` as a global; a file has to import it.
-  if (!/\bimport\s+(?:\*\s+as\s+)?React\b/.test(code)) code = `import React from 'react';\n${code}`;
+  // The sandbox hands every sketch `React` as a global; a file has to import it,
+  // below a "use client" line, which only counts when it comes first.
+  if (!/\bimport\s+(?:\*\s+as\s+)?React\b/.test(code)) {
+    const [directive] = /^\s*(?:["']use [a-z]+["'];?[^\S\n]*\n?)?/.exec(code);
+    code = `${directive.trim() ? `${directive.trim()}\n` : ''}import React from 'react';\n${code.slice(directive.length)}`;
+  }
   const name = String(node.name || 'Untitled sketch').replace(/[\r\n]+/g, ' ').slice(0, 120);
   return `/* eslint-disable */
 // @ts-nocheck
@@ -232,9 +242,10 @@ async function readOrNull(file) {
  * is never rewritten or removed. With the `sketches` setting on `sandbox` (or
  * the harness off) no sketch gets a file, so every generated one is removed.
  *
- * Returns `{ keys, files, pending }`: the registry keys of sketches that have a
- * usable file, what happened to each file, and the ids of sketches waiting to
- * be accepted.
+ * Returns `{ keys, files, pending, blocked }`: the registry keys of sketches
+ * that have a usable file, what happened to each file, the ids of sketches
+ * waiting to be accepted, and, in a Next.js repo, the ones that would not
+ * compile there (`{ key: why }`). Those get no file: see server/nextApp.js.
  */
 export async function syncSketches(root, projects, config) {
   const dir = config.sketchDir || DEFAULT_SKETCH_DIR;
@@ -243,13 +254,20 @@ export async function syncSketches(root, projects, config) {
   const keys = [];
   const files = [];
   const pending = [];
+  const blocked = {};
   const keep = new Set();
   for (const project of on ? projects : []) {
     for (const node of project.nodes || []) {
       const file = sketchFile(config, node);
       if (!file || keep.has(file) || !safeExport(node.exportName || 'default')) continue;
       const body = sketchSource(node, config);
-      if (isTrusted(trust, node)) {
+      const trusted = isTrusted(trust, node);
+      const problem = trusted && config.framework === 'next' ? (await planModule(root, file, body)).problem : undefined;
+      if (problem) {
+        blocked[registryKey(file, node.exportName)] = problem;
+        continue;
+      }
+      if (trusted) {
         files.push({ file, result: await writeGenerated(root, file, body) });
       } else if ((await readOrNull(path.join(root, file))) !== generated(body)) {
         pending.push(node.id);
@@ -276,7 +294,7 @@ export async function syncSketches(root, projects, config) {
     left--;
   }
   if (names.length && left === 0) await rmdir(path.join(root, dir)).catch(() => {});
-  return { keys: keys.sort(), files, pending };
+  return { keys: keys.sort(), files, pending, blocked };
 }
 
 /** The ids of sketches whose code hasn't been written on, or accepted on, this machine. */
@@ -315,16 +333,58 @@ export async function acceptPendingSketches(root, nodes, projects) {
 export async function syncRegistry(root, projects, { force = false } = {}) {
   const config = await loadHarnessConfig(root);
   if (!config) throw new HarnessError(`No ${HARNESS_CONFIG_FILE} here. Run "klose harness init" first.`);
-  const built = collectRegistryKeys(projects, config);
-  const sketches = await syncSketches(root, projects, config);
+  let built = collectRegistryKeys(projects, config);
+  const { blocked, ...sketches } = await syncSketches(root, projects, config);
+  let pages = [];
+  if (config.framework === 'next') {
+    const next = await syncNextPages(root, config, built, sketches.keys, { force });
+    pages = next.files;
+    Object.assign(blocked, next.blocked);
+    built = built.filter((key) => !blocked[key]);
+    sketches.keys = sketches.keys.filter((key) => !blocked[key]);
+  }
   const result = await writeGenerated(root, REGISTRY_FILE, registrySource(built, config.framework, sketches.keys), { force });
-  return { result, keys: [...new Set([...built, ...sketches.keys])].sort(), sketches };
+  return { result, keys: [...new Set([...built, ...sketches.keys])].sort(), sketches, pages, blocked };
+}
+
+/** How long `next dev` may take to notice a route that was just written. */
+const ROUTE_SETTLE_MS = 1000;
+
+/**
+ * Resolves once every page in `pages` (from `syncRegistry`) has been on disk
+ * long enough for the dev server to know it. A card framed sooner gets a 404,
+ * and in older versions of Next.js it stays on it.
+ */
+export async function settlePages(root, pages) {
+  const times = await Promise.all(pages.filter((p) => p.result !== 'removed').map((p) => stat(path.join(root, p.file)).then((s) => s.mtimeMs, () => 0)));
+  const wait = Math.max(0, ...times) + ROUTE_SETTLE_MS - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(wait, ROUTE_SETTLE_MS)));
+}
+
+/** The cards of `projects` that `blocked` (from `syncRegistry`) is about: `{ [node id]: why }`. */
+export function blockedCards(projects, config, blocked) {
+  const cards = {};
+  for (const project of projects) {
+    for (const node of project.nodes || []) {
+      const why = blocked[harnessKey(config, node)];
+      if (why) cards[node.id] = why;
+    }
+  }
+  return cards;
 }
 
 // ── Debounced sync after a store write ──────────────────────────────────────
 
 const DEBOUNCE_MS = 40;
 const pending = new Map(); // root -> Promise
+let problems = [];
+
+/** The cards the last sync in this process left out because they would not compile, for a CLI to report. */
+export function takeHarnessProblems() {
+  const found = problems;
+  problems = [];
+  return found;
+}
 
 /**
  * Called by the store after it saves nodes: a built card or a sketch may have
@@ -339,7 +399,10 @@ export function scheduleRegistrySync(root, listProjects) {
   const run = new Promise((resolve) => setTimeout(resolve, DEBOUNCE_MS))
     .then(async () => {
       pending.delete(root);
-      await syncRegistry(root, await listProjects());
+      const projects = await listProjects();
+      const { blocked } = await syncRegistry(root, projects);
+      const config = Object.keys(blocked).length ? await loadHarnessConfig(root) : null;
+      problems = config ? projects.flatMap((p) => p.nodes || []).flatMap((n) => (blocked[harnessKey(config, n)] ? [{ id: n.id, name: n.name, problem: blocked[harnessKey(config, n)] }] : [])) : [];
     })
     .catch(() => {
       pending.delete(root);
@@ -378,7 +441,8 @@ function htmlEntry(html) {
 
 /**
  * What kind of project this is, or null when the harness can't serve it:
- * `{ framework: 'expo', router }` or `{ framework: 'vite', entry }`. Vite means
+ * `{ framework: 'expo', router }`, `{ framework: 'next', router }` or
+ * `{ framework: 'vite', entry }`. Vite means
  * a React single-page app (an index.html at the repo root that loads a module):
  * frameworks that only build with Vite route requests themselves, so a page
  * Klose drops next to index.html would never be served.
@@ -388,6 +452,7 @@ export async function detectFramework(root) {
   if (!pkg) return null;
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   if (deps.expo) return { framework: 'expo', router: !!deps['expo-router'] };
+  if (deps.next && deps.react) return nextRouter(root) ? { framework: 'next', router: true } : null;
   if (deps.vite && deps.react && deps['react-dom']) {
     const html = await readText(root, 'index.html');
     const entry = html && htmlEntry(html);
@@ -674,6 +739,275 @@ createRoot(document.getElementById('klose-harness')).render(<KloseHarness />);
 `;
 }
 
+// ── Next.js ─────────────────────────────────────────────────────────────────
+//
+// Every component gets a page of its own, `<harnessPath>/<slug>`, instead of
+// one page that imports them all. A page that isn't opened isn't compiled, and
+// each can be rendered on the side it needs: in the browser, like the other
+// harnesses, or on the server, where an async component or one that reads the
+// database has to run. Which side, and whether it would compile at all, is
+// decided in server/nextApp.js before the page is written.
+//
+// The pages are only for `next dev`. In a production build they answer 404, and
+// the `NODE_ENV` test around the import keeps the component out of the bundle.
+
+const PICK_SKETCH = `// A sketch from the canvas: the export it names, else its default export, else the first component it exports.
+const isComponent = (value) => typeof value === 'function' || (!!value && typeof value === 'object' && '$$typeof' in value);
+const pick = (mod, name) => (isComponent(mod[name]) ? mod[name] : isComponent(mod.default) ? mod.default : Object.values(mod).find(isComponent));
+`;
+
+function nextPageSource({ key, mode, router, sketch, from }) {
+  const [file, exp] = key.split('#');
+  const to = (rel) => JSON.stringify(relativeModule(from, rel));
+  const harness = JSON.stringify(relativeModule(from, HARNESS_COMPONENT_FILE, { keepExt: false }));
+  const get = sketch ? `pick(mod, ${JSON.stringify(exp)})` : `mod[${JSON.stringify(exp)}]`;
+  const load = `const load = process.env.NODE_ENV === 'production' ? null : () => import(${to(file)}).then((mod) => ${get});\n`;
+  const lint = '/* eslint-disable */\n// @ts-nocheck\n';
+  const helper = sketch ? PICK_SKETCH : '';
+  const name = JSON.stringify(key);
+  if (router === 'pages') {
+    return `${lint}import KloseHarness from ${harness};
+
+${helper}${load}
+export default function KlosePage() {
+  return load ? <KloseHarness load={load} name={${name}} /> : null;
+}
+
+export const getStaticProps = () => (process.env.NODE_ENV === 'production' ? { notFound: true } : { props: {} });
+`;
+  }
+  if (mode === 'client') {
+    return `${lint}'use client';
+import { notFound } from 'next/navigation';
+import KloseHarness from ${harness};
+
+${helper}${load}
+export default function KlosePage() {
+  if (!load) notFound();
+  return <KloseHarness load={load} name={${name}} />;
+}
+`;
+  }
+  return `${lint}import { Suspense } from 'react';
+import { notFound } from 'next/navigation';
+import KloseHarness from ${harness};
+
+${helper}${load}
+async function Component({ searchParams }) {
+  const { props } = await searchParams;
+  const Real = await load();
+  if (!Real) return <p style={{ padding: 16, margin: 0, color: '#b91c1c' }}>{${JSON.stringify(`Klose harness: "${key}" has no such export.`)}}</p>;
+  return <Real {...(props ? JSON.parse(Buffer.from(String(props), 'base64').toString('utf-8')) : {})} />;
+}
+
+// Rendered on the server, where the component has to run.
+export default function KlosePage({ searchParams }) {
+  if (!load) notFound();
+  return (
+    <KloseHarness name={${name}}>
+      <Suspense fallback={null}>
+        <Component searchParams={searchParams} />
+      </Suspense>
+    </KloseHarness>
+  );
+}
+`;
+}
+
+function nextLayoutSource(from, styles) {
+  const imports = styles.map((s) => `import ${JSON.stringify(s.spec || relativeModule(from, s.file))};\n`).join('');
+  return `/* eslint-disable */
+// @ts-nocheck
+// Your app has no layout at the top of its app folder, so the harness needs one.
+${imports}
+export default function KloseLayout({ children }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}
+`;
+}
+
+/** The app's layout files, shallowest first. */
+async function layoutsIn(root, dir) {
+  const found = [];
+  const walk = async (rel, depth) => {
+    const entries = await readdir(path.join(root, rel), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (e.isDirectory() && depth < 4 && !e.name.startsWith('_') && e.name !== 'node_modules') await walk(`${rel}/${e.name}`, depth + 1);
+      else if (e.isFile() && /^layout\.(tsx|jsx|js)$/.test(e.name)) found.push({ file: `${rel}/${e.name}`, depth });
+    }
+  };
+  await walk(dir, 0);
+  return found.sort((a, b) => a.depth - b.depth || a.file.localeCompare(b.file)).map((f) => f.file);
+}
+
+/**
+ * Bring the pages of a Next.js harness in step with the registry: one per
+ * component that would compile, and none for a component that is gone or would
+ * break the app. A page a person edited is never rewritten or removed.
+ * Returns `{ files, blocked }`.
+ */
+async function syncNextPages(root, config, built, sketchKeys, { force = false } = {}) {
+  const at = nextRouter(root);
+  if (!at) return { files: [], blocked: {} };
+  const ext = await nextPageExtension(root);
+  const dir = nextHarnessDir(at, config.harnessPath);
+  const sketches = new Set(sketchKeys);
+  const files = [];
+  const blocked = {};
+  const keep = new Set();
+  for (const key of new Set([...built, ...sketchKeys])) {
+    let { mode, problem } = await planModule(root, key.split('#')[0]);
+    if (!problem && mode === 'server' && at.router === 'pages') problem = 'it only runs on the server, and the pages router has no server components';
+    if (problem) {
+      blocked[key] = problem;
+      continue;
+    }
+    const file = at.router === 'app' ? `${dir}/${pageSlug(key)}/page.${ext}` : `${dir}/${pageSlug(key)}.${ext}`;
+    keep.add(file);
+    const body = nextPageSource({ key, mode, router: at.router, sketch: sketches.has(key), from: path.posix.dirname(file) });
+    files.push({ file, result: await writeGenerated(root, file, body, { force }) });
+  }
+  if (at.router === 'app') {
+    const layout = `${dir}/layout.${ext}`;
+    const styles = keep.size ? await nextOwnLayout(root, at.dir, (await layoutsIn(root, at.dir)).filter((f) => !f.startsWith(`${dir}/`))) : null;
+    if (styles) {
+      keep.add(layout);
+      files.push({ file: layout, result: await writeGenerated(root, layout, nextLayoutSource(dir, styles), { force }) });
+    }
+  }
+  const drop = async (file) => {
+    const text = keep.has(file) ? null : await readOrNull(path.join(root, file));
+    if (text === null || !isUntouched(text)) return;
+    await unlink(path.join(root, file));
+    files.push({ file, result: 'removed' });
+  };
+  // rmdir only takes an empty folder, so anything of the user's stays where it is.
+  for (const entry of await readdir(path.join(root, dir), { withFileTypes: true }).catch(() => [])) {
+    if (entry.isFile()) await drop(`${dir}/${entry.name}`);
+    else if (entry.isDirectory() && /-[0-9a-f]{8}$/.test(entry.name)) {
+      for (const name of await readdir(path.join(root, dir, entry.name))) await drop(`${dir}/${entry.name}/${name}`);
+      await rmdir(path.join(root, dir, entry.name)).catch(() => {});
+    }
+  }
+  await rmdir(path.join(root, dir)).catch(() => {});
+  return { files, blocked };
+}
+
+function nextHarnessSource(config, bridgeNote) {
+  const providers = config.providers
+    ? `import * as providersModule from ${JSON.stringify(relativeModule('.', config.providers))};\nconst Providers = providersModule.default ?? providersModule.Providers;\n`
+    : `const Providers = ({ children }) => <>{children}</>;\n`;
+  return `/* eslint-disable */
+// @ts-nocheck
+'use client';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
+${providers}
+// Address: <devServer>${config.harnessPath}/<page>?c=<file>&props=<base64 json>#<export>
+// (props too long for a query come in the fragment instead)
+function readProps() {
+  const fragment = window.location.hash.replace(/^#/, '');
+  const amp = fragment.indexOf('&');
+  const encoded = new URLSearchParams(window.location.search).get('props') || (amp < 0 ? null : new URLSearchParams(fragment.slice(amp + 1)).get('props'));
+  if (!encoded) return {};
+  try {
+    const bytes = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return {};
+  }
+}
+
+// ${bridgeNote}
+function loadBridge() {
+  const parent = window.location.ancestorOrigins?.[0];
+  if (!parent || !/^https?:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\]|[^/]*\\.localhost)(:\\d+)?$/.test(parent)) return;
+  if (document.querySelector('script[data-klose-bridge]')) return;
+  const script = document.createElement('script');
+  script.src = \`\${parent}/klose-bridge.js\`;
+  script.dataset.kloseBridge = '';
+  document.body.appendChild(script);
+}
+
+// The page sits inside your root layout, for its providers, fonts and
+// stylesheet. Its header, footer and padding are not part of the component, so
+// they are hidden: what holds the component loses its box but still passes its
+// CSS variables and text styles down. Anything added to <body> later (a dialog,
+// a menu) is left alone.
+const ONLY_THE_COMPONENT = \`
+  body *:has([data-klose-root]) { display: contents !important; }
+  body > :has([data-klose-root]) *:not(:has([data-klose-root])):not([data-klose-root]):not([data-klose-root] *),
+  body:not([data-klose-ready]) > *:not(:has([data-klose-root])):not([data-klose-root]),
+  [data-klose-hidden], nextjs-portal { display: none !important; }
+  [data-klose-root] { display: block; width: 100%; }
+\`;
+
+function hideTheRest() {
+  for (const el of document.body.children) {
+    if (!el.querySelector('[data-klose-root]') && !el.hasAttribute('data-klose-root')) el.setAttribute('data-klose-hidden', '');
+  }
+  document.body.setAttribute('data-klose-ready', '');
+}
+
+function Message({ children }) {
+  return <p style={{ padding: 16, margin: 0, color: '#b91c1c', font: '14px system-ui, sans-serif' }}>{children}</p>;
+}
+
+// A component that throws (often: a prop it needs is missing) says so instead of leaving a blank card.
+class Boundary extends React.Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) return <Message>{\`Klose harness: the component threw: \${this.state.error?.message || this.state.error}\`}</Message>;
+    return this.props.children;
+  }
+}
+
+/** \`load\` for a component that renders in the browser, \`children\` for one the server rendered. */
+export default function KloseHarness({ load, name, children }) {
+  const [loaded, setLoaded] = useState(null);
+  useLayoutEffect(hideTheRest, []);
+  useEffect(loadBridge, []);
+  useEffect(() => {
+    if (!load) return;
+    let live = true;
+    load().then(
+      (Component) => live && setLoaded({ Component, props: readProps() }),
+      (error) => live && setLoaded({ error })
+    );
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  let content = children;
+  if (load) {
+    if (!loaded) content = null;
+    else if (loaded.error) content = <Message>{\`Klose harness: "\${name}" could not be loaded: \${loaded.error?.message || loaded.error}\`}</Message>;
+    else if (!loaded.Component) content = <Message>{\`Klose harness: "\${name}" has no such export.\`}</Message>;
+    else content = <loaded.Component {...loaded.props} />;
+  }
+  return (
+    <div data-klose-root="">
+      <style>{ONLY_THE_COMPONENT}</style>
+      <Boundary>
+        <Providers>{content}</Providers>
+      </Boundary>
+    </div>
+  );
+}
+`;
+}
+
+async function defaultDevServerOf(root, framework) {
+  if (framework === 'vite') return viteDevServer(root);
+  return framework === 'next' ? nextDevServer(root, await readPackageJson(root)) : DEFAULT_EXPO_DEV_SERVER;
+}
+
 /**
  * Set a repo up for the harness. Idempotent: existing config is kept, and a
  * generated file the user has edited is left alone unless `force`.
@@ -683,7 +1017,8 @@ export async function initHarness(root, { force = false, devServer, harnessPath,
   const detected = await detectFramework(root);
   if (!detected) {
     throw new HarnessError(
-      'klose harness init supports Expo projects (an "expo" dependency in package.json) and Vite + React apps ' +
+      'klose harness init supports Expo projects (an "expo" dependency in package.json), Next.js apps ' +
+        '("next" and "react" in package.json, and an app or pages folder) and Vite + React apps ' +
         '("vite", "react" and "react-dom" in package.json, and an index.html at the repo root that loads a module script).'
     );
   }
@@ -695,8 +1030,8 @@ export async function initHarness(root, { force = false, devServer, harnessPath,
     const sketchDir = await chooseSketchDir(root);
     const candidate = {
       framework,
-      devServer: devServer || (framework === 'vite' ? await viteDevServer(root) : DEFAULT_EXPO_DEV_SERVER),
-      harnessPath: harnessPath || DEFAULT_HARNESS_PATH,
+      devServer: devServer || (await defaultDevServerOf(root, framework)),
+      harnessPath: harnessPath || (framework === 'next' ? DEFAULT_NEXT_HARNESS_PATH : DEFAULT_HARNESS_PATH),
       ...(providers ? { providers } : {}),
       ...(sketchDir !== DEFAULT_SKETCH_DIR ? { sketchDir } : {}),
     };
@@ -706,26 +1041,31 @@ export async function initHarness(root, { force = false, devServer, harnessPath,
     await writeFile(path.join(root, HARNESS_CONFIG_FILE), JSON.stringify(config, null, 2) + '\n');
     files.push({ file: HARNESS_CONFIG_FILE, result: 'created' });
   } else if (config.framework !== framework) {
-    throw new HarnessError(`${HARNESS_CONFIG_FILE} says framework "${config.framework}", but this is ${framework === 'expo' ? 'an Expo' : 'a Vite'} project.`);
+    throw new HarnessError(`${HARNESS_CONFIG_FILE} says framework "${config.framework}", but this is ${{ expo: 'an Expo', next: 'a Next.js', vite: 'a Vite' }[framework]} project.`);
   } else {
     files.push({ file: HARNESS_CONFIG_FILE, result: 'unchanged' });
   }
 
   const bridgeNote = 'The bridge lets the canvas pick elements to comment on. Only loaded when this page is framed by Klose on localhost.';
-  const component = framework === 'vite' ? viteHarnessSource(config, await entryStyles(root, detected.entry), bridgeNote) : harnessComponentSource(config, bridgeNote);
+  const component =
+    framework === 'vite'
+      ? viteHarnessSource(config, await entryStyles(root, detected.entry), bridgeNote)
+      : framework === 'next'
+        ? nextHarnessSource(config, bridgeNote)
+        : harnessComponentSource(config, bridgeNote);
   files.push({ file: HARNESS_COMPONENT_FILE, result: await writeGenerated(root, HARNESS_COMPONENT_FILE, component, { force }) });
-  const sketches = await syncSketches(root, projects, config);
-  files.push({ file: REGISTRY_FILE, result: await writeGenerated(root, REGISTRY_FILE, registrySource(collectRegistryKeys(projects, config), framework, sketches.keys), { force }) });
+  const synced = await syncRegistry(root, projects, { force });
+  files.push({ file: REGISTRY_FILE, result: synced.result }, ...synced.pages);
 
   let manual;
   if (framework === 'vite') {
     files.push({ file: vitePageFile(config), result: await writeHtml(root, vitePageFile(config), vitePageSource(config), { force }) });
-  } else if (detected.router) {
+  } else if (framework === 'expo' && detected.router) {
     // The route lives where the configured harnessPath says (/__klose → app/__klose.tsx,
     // /preview/components → app/preview/components.tsx), so the canvas address reaches it.
     const route = `${routesDir(root)}${config.harnessPath}.tsx`;
     files.push({ file: route, result: await writeGenerated(root, route, routeSource(path.posix.dirname(route)), { force }) });
-  } else {
+  } else if (framework === 'expo') {
     manual =
       `This project doesn't use expo-router, so add the harness screen by hand: register ` +
       `${HARNESS_COMPONENT_FILE} (default export KloseHarness) as a web route at "${config.harnessPath}" ` +

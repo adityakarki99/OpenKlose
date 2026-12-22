@@ -128,15 +128,21 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   const [harness, setHarness] = useState<HarnessInfo | null>(null);
   const [showSketch, setShowSketch] = useState(false);
   const hasCode = !!node.code;
+  // In a Next.js repo each version of a sketch is checked before it gets a page
+  // (server/nextApp.js), so new code is a new question.
+  const checkedCode = harness?.config?.framework === 'next' && node.status !== 'built' ? node.code : undefined;
+  const askedAbout = useRef(checkedCode);
   useEffect(() => {
     if (node.url || (node.status !== 'built' && !hasCode)) return;
+    const changed = askedAbout.current !== undefined && askedAbout.current !== checkedCode;
+    askedAbout.current = checkedCode;
     let live = true;
     let timer: number | undefined;
     // The registry is rewritten by the server just after a card turns built, and
     // the answer may be cached from before that: ask again, a few times, until
     // the component shows up (or the repo has no harness at all).
     const load = (attempt: number) =>
-      getHarness(attempt > 0).then((info) => {
+      getHarness(changed || attempt > 0).then((info) => {
         if (!live) return;
         setHarness(info);
         // A sketch that is waiting to be accepted, or a repo that keeps sketches
@@ -150,7 +156,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       live = false;
       window.clearTimeout(timer);
     };
-  }, [node.id, node.status, node.url, node.builtFilePath, node.exportName, hasCode]);
+  }, [node.id, node.status, node.url, node.builtFilePath, node.exportName, hasCode, checkedCode]);
   const harnessUrl = !node.url && harness ? harnessAddress(harness.config, node, harness.registry) : null;
   const frameUrl = node.url || (harnessUrl && !showSketch ? harnessUrl : null);
   // Code that imports the repo's own modules can't run in the sandbox at all:
@@ -171,6 +177,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       pending={pending}
       accepting={accepting}
       onAccept={handleAccept}
+      problem={harness?.blockedCards?.[node.id]}
       devServer={HARNESS_AVAILABLE() ? harness?.config?.devServer : undefined}
       nextToRepo={HARNESS_AVAILABLE()}
     />

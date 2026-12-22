@@ -4,7 +4,7 @@ import { currentShare } from '../lib/shareSession';
 
 /** What the repo's klose.config.json and klose.registry.ts say (server/harness.js). */
 export interface HarnessInfo {
-  config: { framework: 'expo' | 'vite'; devServer: string; harnessPath: string; providers?: string; sketchDir?: string } | null;
+  config: { framework: 'expo' | 'vite' | 'next'; devServer: string; harnessPath: string; providers?: string; sketchDir?: string } | null;
   registry: string[];
   /** The repo's `harness` setting (server/settings.js): `off` means built cards show their sketch. */
   setting?: 'auto' | 'off';
@@ -21,6 +21,8 @@ export interface HarnessInfo {
    * pulled project file). They stay in the sandbox until a person accepts them.
    */
   pendingSketches?: string[];
+  /** Cards that would not compile in the repo's app, by id, and why. Next.js only (server/nextApp.js). */
+  blockedCards?: Record<string, string>;
   /** Why klose.config.json could not be used, when it is there but invalid. */
   error?: string;
 }

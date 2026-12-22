@@ -102,7 +102,7 @@ const SettingsPage: React.FC = () => {
                     : harnessError ||
                       (harness.config
                         ? `Through your dev server at ${harness.config.devServer}. Off shows each card's sketch instead`
-                        : harness.error || 'Klose sets up a harness page in this repo (Expo or Vite + React) and saves the choice in .klose/settings.json')}
+                        : harness.error || 'Klose sets up a harness page in this repo (Expo, Next.js or Vite + React) and saves the choice in .klose/settings.json')}
                 </span>
               </div>
               <div className="flex-shrink-0">

@@ -348,6 +348,11 @@ in one way: the code may import anything the app can.
 - It renders inside the app's providers (`providers` in `klose.config.json`) with the app's own
   stylesheet, so theme, context and tokens are the real ones. It also runs with the app's network
   access, so do not call real endpoints from a sketch: placeholder data, as before.
+- In a Next.js repo, start a sketch that uses hooks or event handlers with `'use client'`. An async
+  component, or one that reads the database, renders on the server: leave `'use client'` off, and do
+  not use hooks in that same sketch. A sketch that would not compile is left out, because it would
+  stop the user's whole dev server; `add-node` and `update-node` then say on stderr what is wrong
+  ("is not drawn by your dev server: it imports …"). Fix that and update the sketch.
 - New things the repo does not have yet are still written inline in the sketch. Only what already
   exists is imported.
 - Do not edit the generated file (`klose.sketches/<id>.tsx`, or `sketchDir` in `klose.config.json`);
@@ -390,9 +395,10 @@ npx klose project update-node <projectId> <nodeId> '{"status":"built","builtFile
 ```
 
 **The component harness** lets the canvas show the real component instead of your restatement. It is
-on by default and sets itself up: in an Expo (expo-router) or Vite + React repo, the first sketch you
+on by default and sets itself up: in an Expo (expo-router), Next.js or Vite + React repo, the first sketch you
 mark `built` writes `klose.config.json`, `klose.harness.tsx`, `klose.registry.ts` and one page for the
-dev server (`app/__klose.tsx` or `__klose.html`) at the repo root, and the command says so on stderr.
+dev server (`app/__klose.tsx`, `__klose.html`, or in Next.js one per component under
+`app/klose-harness/`, which are 404 in production) at the repo root, and the command says so on stderr.
 Tell the user those files appeared and what they are for; they are meant to be committed. If the user
 does not want them, run `npx klose harness auto off` (and delete the files): built cards then keep
 showing `code`. An Expo repo without expo-router is not set up automatically; `npx klose harness init`

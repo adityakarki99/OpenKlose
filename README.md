@@ -765,7 +765,7 @@ klose package (also the plugin marketplace)
 │   └── skills/klose/    Source of the skill — the plugin loads it here, klose init copies it
 └── web/               The canvas UI (React + Vite): built to web/dist for the server and the
                        package, and by `npm run build:static` to web/static as the hosted canvas
-                       (GitHub Pages, .github/workflows/pages.yml)
+                       (served at klosegrid.com/canvas)
 ```
 
 The hosted canvas is the same UI with no process behind it: `lib/mode.ts` is set at build time, and

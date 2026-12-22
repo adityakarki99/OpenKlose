@@ -7,7 +7,7 @@ import { Brand } from '../components/ui/KloseMark';
 import { ThemeButton } from '../components/ui/ThemeButton';
 
 const REPO_URL = 'https://github.com/adityakarki99/OpenKlose';
-const INSTALL = 'npm install -D klose && npx klose init';
+const INSTALL = 'npm install -D github:adityakarki99/OpenKlose && npx klose init';
 // releases/latest/download/… always points at the newest published desktop release.
 const DOWNLOAD_BASE = `${REPO_URL}/releases/latest/download/`;
 const DOWNLOADS = [

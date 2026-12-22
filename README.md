@@ -233,14 +233,17 @@ first launch, and keeps itself up to date. The buttons and one-line installers a
 [Download](#download) at the top; [apps/desktop](apps/desktop/README.md) explains how it works and
 what the install scripts do.
 
-**Once for the whole machine, from the terminal**: one command installs `/klose` for every repo, starts
-the hub, puts Klose in the macOS menu bar, and opens a short welcome page where you check which
-repos it found and choose whether it starts at login:
+**Once for the whole machine, from the terminal.** Klose isn't on npm yet, so the first command builds
+it from GitHub into a `klose-<version>.tgz` in the current folder, and the second installs that file:
 
 ```bash
-npx klose setup
+npm pack github:adityakarki99/OpenKlose
+npm install -g ./klose-*.tgz       # on Windows, write the file's full name
+klose setup
 ```
 
+`klose setup` installs `/klose` for every repo, starts the hub, puts Klose in the macOS menu bar, and
+opens a short welcome page where you check which repos it found and choose whether it starts at login.
 It's safe to run again; anything already done is left as it is. The welcome page lives at
 `http://localhost:<port>/welcome` on the hub (the hub's home page sends you there until setup is
 finished or skipped), and its **Setup** button runs it again.
@@ -255,7 +258,7 @@ into any of them. Inside Claude Code:
 (Claude Code 2.1.275 or later. Older versions take it in two steps: `/plugin marketplace add
 adityakarki99/OpenKlose`, then `/plugin install klose@openklose`.) The plugin carries only the
 skills; the canvas and its CLI are still the `klose` npm package, so install that once with
-`npm install -g klose` (or from GitHub until it is on npm, see below) and the skill does the rest.
+install it with the first two commands above, and the skill does the rest.
 The skills run as `/klose:klose`, `/klose:klose-flow`, `/klose:klose-map`, `/klose:klose-update` and `/klose:klose-cleanup`, and Claude
 Code keeps them current through `/plugin marketplace update openklose`. If you also `klose init` a
 repo, pass `--no-skills` so it doesn't get a second copy.
@@ -266,7 +269,7 @@ click **Choose the repo folder**, and pick the repo. That is the whole install. 
 writes `.klose/` in the folder you picked, the same files the agent's CLI writes, so a sketch the
 agent adds shows up within a second or two, and the browser remembers the folder so next time it is
 one click. Close the tab when you are done: there is no process to stop and nothing to update. The
-skill still needs the `klose` CLI (the plugin or `npm install -D klose`, as above); `npx klose status`
+skill still needs the `klose` CLI (installed for the machine or in the repo, as above and below); `npx klose status`
 then reports that the hosted canvas has the repo open. What stays with the CLI, since a web page
 can't scan or run anything: the component index, Jev, the token check and "Export to repo"
 (`npx klose project export`). Firefox and Safari can't open a folder from a web page; there, run
@@ -274,7 +277,7 @@ can't scan or run anything: the component index, Jev, the token check and "Expor
 
 <a href="docs/videos/hosted-canvas-demo.mp4"><img src="docs/videos/hosted-canvas-demo.png" alt="Watch the hosted canvas demo: OnCue's sketches on the canvas, with no server" width="720"></a>
 
-*[Watch the hosted canvas in 100 seconds](docs/videos/hosted-canvas-demo.mp4)* (made by `scripts/demo-video/run.sh`).
+*[Watch the hosted canvas in a minute and a half](docs/videos/hosted-canvas-demo.mp4)* (made by `scripts/demo-video/run.sh`).
 
 **Or, when the agent isn't on your machine: a shared canvas.** An agent in a cloud session
 (Claude Code on the web, Codex, Devin, a CI job) can't show you `localhost`. It runs
@@ -290,17 +293,9 @@ remote. See `klose help share`.
 **Or per repo**, from the root of the repo you want to design in:
 
 ```bash
-npm install -D klose
-npx klose init
+npm install -D github:adityakarki99/OpenKlose    # npm builds the canvas as part of the install
+npx klose init                                   # runs the copy that was just installed
 ```
-
-> **Not on npm yet?** Until the first release is published, install straight from GitHub — npm builds
-> the canvas UI for you as part of the install:
->
-> ```bash
-> npm install -D github:adityakarki99/OpenKlose
-> npx klose init
-> ```
 
 `klose init` installs the `/klose`, `/klose-flow`, `/klose-map`, `/klose-update`, and `/klose-cleanup` skills into
 `.claude/skills/`, creates local storage at `.klose/` (seeded with a demo sketch so the canvas isn't
@@ -368,7 +363,7 @@ A first run, end to end.
 ### 1. Install and initialize
 
 ```bash
-npm install -D klose
+npm install -D github:adityakarki99/OpenKlose
 npx klose init
 ```
 
@@ -603,14 +598,14 @@ Running a canvas per repo gets old when you work in several. `klose hub` runs **
 the whole machine and finds your repos by itself:
 
 ```bash
-npx klose setup                # once: /klose for every repo, the hub, the menu bar, a welcome page
+klose setup                # once: /klose for every repo, the hub, the menu bar, a welcome page
 ```
 
-That is the same as running these two yourself:
+That needs `klose` [installed for the whole machine](#install). It is the same as running these two yourself:
 
 ```bash
-npx klose init --global        # install the /klose skill for every repo (~/.claude/skills)
-npx klose hub --detach --open  # one canvas for every repo; stop with `npx klose hub stop`
+klose init --global        # install the /klose skill for every repo (~/.claude/skills)
+klose hub --detach --open  # one canvas for every repo; stop with `klose hub stop`
 ```
 
 The hub's home page lists every repo that has a Claude Code session open (with a dot showing

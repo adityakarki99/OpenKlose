@@ -1,0 +1,17 @@
+/* The title cards, in Klose's own look (DESIGN.md): page blue, ink edges, no shadows,
+   red only for the piece being pointed at, yellow for the next step. */
+@font-face { font-family: "Gabarito"; font-weight: 400 900; src: url("/fonts/gabarito-latin.woff2") format("woff2"); }
+:root { --page: #cfe7f5; --ink: #14202b; --soft: #2f4353; --rule: #c9d6df; --wash: #e8f3fa; --yellow: #ffcd1f; --red: #d6261c; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--page); color: var(--ink); font-family: "Gabarito", sans-serif; overflow: hidden; }
+.mark { width: 64px; height: 64px; display: block; }
+.brand { display: flex; align-items: center; gap: 18px; font-size: 48px; font-weight: 800; letter-spacing: -0.02em; }
+h1 { margin: 0; font-weight: 900; font-size: 124px; line-height: 0.96; letter-spacing: -0.035em; }
+p { margin: 0; font-size: 34px; line-height: 1.35; color: var(--soft); }
+.box { background: #fff; border: 3px solid var(--ink); border-radius: 20px; }
+/* One movement per card: the line draws from the piece to the note, then the note opens. */
+.line { stroke: var(--red); stroke-width: 5; fill: none; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 700ms cubic-bezier(.16, 1, .3, 1) 900ms forwards; }
+.ring { stroke: var(--red); stroke-width: 5; fill: none; }
+.note { animation: open 600ms cubic-bezier(.16, 1, .3, 1) 1250ms both; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes open { from { clip-path: inset(0 100% 0 0 round 20px); } to { clip-path: inset(0 0 0 0 round 20px); } }

@@ -15,21 +15,22 @@ export const DEMO_REPO = process.env.DEMO_REPO || path.resolve(ROOT, '..', 'CueH
 export const WORK = path.join(HERE, '.work');
 export const STATIC_DIR = path.join(ROOT, 'web', 'static');
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 
-/** Serves web/static, with /pages/* from this folder (the title cards). */
+/** Serves web/static, with /pages/* from this folder (the title cards) and /fonts/* for their lettering. */
 export function serve() {
   const pages = path.join(HERE, 'pages');
   const server = createServer((req, res) => {
     const clean = decodeURIComponent(req.url.split('?')[0]);
     let file;
     if (clean.startsWith('/pages/')) file = path.join(pages, clean.slice('/pages/'.length));
+    else if (clean.startsWith('/fonts/')) file = path.join(ROOT, 'assets', clean);
     else {
       file = path.join(STATIC_DIR, clean === '/' ? 'index.html' : clean);
       if (!file.startsWith(STATIC_DIR) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(STATIC_DIR, 'index.html');
     }
     if (!existsSync(file)) { res.writeHead(404); res.end(); return; }
-    // The preview sandbox has an opaque origin, so its bundle needs CORS, as on GitHub Pages.
+    // The preview sandbox has an opaque origin, so its bundle needs CORS.
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     createReadStream(file).pipe(res);
   });
@@ -127,7 +128,7 @@ export const CURSOR_SHIM = `
       if (document.getElementById('demo-cursor')) return;
       const c = document.createElement('div');
       c.id = 'demo-cursor';
-      c.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30" xmlns="http://www.w3.org/2000/svg"><path d="M3 2 L3 24 L8.5 18.8 L12.5 27.5 L16.8 25.5 L12.9 17 L20 17 Z" fill="#111114" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+      c.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30" xmlns="http://www.w3.org/2000/svg"><path d="M3 2 L3 24 L8.5 18.8 L12.5 27.5 L16.8 25.5 L12.9 17 L20 17 Z" fill="#14202b" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>';
       Object.assign(c.style, { position: 'fixed', left: '0px', top: '0px', zIndex: '2147483647', pointerEvents: 'none', transform: 'translate(-3px,-2px)', filter: 'drop-shadow(0 2px 4px rgb(0 0 0 / 0.35))', transition: 'opacity 200ms', opacity: '0' });
       document.documentElement.appendChild(c);
       const st = document.createElement('style'); st.textContent = '@keyframes demo-ripple { from { transform: scale(0.3); opacity: 0.9 } to { transform: scale(1.3); opacity: 0 } }';
@@ -151,7 +152,7 @@ export const CURSOR_SHIM = `
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startClock); else startClock();
     window.__cursor = (x, y, show = true) => { make(); const c = document.getElementById('demo-cursor'); c.style.transition = 'opacity 200ms'; c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.opacity = show ? '1' : '0'; };
     window.__glide = (x, y, ms) => { make(); const c = document.getElementById('demo-cursor'); c.style.transition = 'left ' + ms + 'ms cubic-bezier(.45,0,.3,1), top ' + ms + 'ms cubic-bezier(.45,0,.3,1), opacity 200ms'; c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.opacity = '1'; };
-    window.__click = () => { const c = document.getElementById('demo-cursor'); if (!c) return; const r = document.createElement('div'); Object.assign(r.style, { position: 'fixed', left: c.style.left, top: c.style.top, width: '36px', height: '36px', marginLeft: '-18px', marginTop: '-18px', borderRadius: '999px', border: '2px solid rgb(31 95 139)', zIndex: '2147483646', pointerEvents: 'none', animation: 'demo-ripple 450ms ease-out forwards' }); document.documentElement.appendChild(r); setTimeout(() => r.remove(), 500); };
+    window.__click = () => { const c = document.getElementById('demo-cursor'); if (!c) return; const r = document.createElement('div'); Object.assign(r.style, { position: 'fixed', left: c.style.left, top: c.style.top, width: '36px', height: '36px', marginLeft: '-18px', marginTop: '-18px', borderRadius: '999px', border: '2px solid #14202b', zIndex: '2147483646', pointerEvents: 'none', animation: 'demo-ripple 450ms ease-out forwards' }); document.documentElement.appendChild(r); setTimeout(() => r.remove(), 500); };
   })();
 `;
 
@@ -180,6 +181,12 @@ export class Pointer {
     await this.page.waitForTimeout(120);
     await this.page.evaluate(() => window.__click?.()).catch(() => {});
     await this.page.mouse.down(); await this.page.waitForTimeout(70); await this.page.mouse.up();
+  }
+  /** Glides to an element's middle, off by (dx, dy) so the pointer needn't cover it. */
+  async moveToEl(locator, ms = 600, dx = 0, dy = 0) {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error('no box for element');
+    await this.moveTo(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, ms);
   }
   async clickEl(locator, ms = 600) {
     const box = await locator.boundingBox();

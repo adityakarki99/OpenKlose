@@ -19,7 +19,7 @@ npx klose status
 ```
 
 If it isn't running, `npx klose serve`. If the `klose` package can't be found, install it once
-(`npm install -g klose`, or `npm install -g github:adityakarki99/OpenKlose` until it is on npm).
+(`npm install -D github:adityakarki99/OpenKlose` in the repo; the `/klose` skill has the machine-wide way).
 
 The route cards frame the app's own dev server, so that has to be running too (`npx expo start
 --web`, `next dev`, `vite`). Ask the user to start it if it isn't; without it the cards are empty

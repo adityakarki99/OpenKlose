@@ -10,7 +10,7 @@ WORK = os.path.join(HERE, '.work')
 OUT = os.path.join(WORK, 'out')
 marks = json.load(open(os.path.join(OUT, 'marks.json')))
 narration = json.load(open(os.path.join(HERE, 'narration.json')))
-durations = json.load(open(os.path.join(WORK, 'audio', 'durations.json')))
+timing = json.load(open(os.path.join(WORK, 'audio', 'timing.json')))
 final = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', '..', 'docs', 'videos', 'hosted-canvas-demo.mp4')
 os.makedirs(os.path.dirname(final), exist_ok=True)
 raw = os.path.join(OUT, 'raw.webm')
@@ -38,10 +38,10 @@ def video_time(wall):
             return vt
     return wall
 
-# Captions: one cue per sentence, sharing the scene's narration time by character count.
+# Captions: one cue per sentence, from when the voice starts it.
 # The voice reads URLs and commands spelled out; the captions show them as written.
 CAPTION_FIXES = [
-    ('adityakarki99 dot github dot io slash OpenKlose', 'adityakarki99.github.io/OpenKlose'),
+    ('klose grid dot com slash canvas', 'klosegrid.com/canvas'),
     ('slash klose', '/klose'),
     ('dot klose', '.klose/'),
     ('No more, the button in the header, second one down.', 'No more "the button in the header, second one down".'),
@@ -60,33 +60,39 @@ for m in marks['marks']:
     for a, b in CAPTION_FIXES:
         text = text.replace(a, b)
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
-    total_chars = sum(len(s) for s in sentences)
-    t = m['video_at']
-    for s in sentences:
-        d = durations[m['key']] * len(s) / total_chars
-        cues.append((t, t + d - 0.08, s))
-        t += d
+    times = [*timing[m['key']]['sentences'], timing[m['key']]['length']]
+    assert len(times) == len(sentences) + 1, f"{m['key']}: narration.json changed since voice.py ran"
+    for s, start, end in zip(sentences, times, times[1:]):
+        cues.append((m['video_at'] + start, m['video_at'] + end - 0.08, s))
 srt_path = os.path.join(OUT, 'captions.srt')
 with open(srt_path, 'w') as f:
     for i, (a, b, s) in enumerate(cues, 1):
         f.write(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{s}\n\n")
 
-# Audio: each scene's narration delayed to its mark, then mixed.
+# Audio: each scene's narration brought to one loudness, delayed to its mark, then mixed.
+def gain(wav):
+    log = subprocess.run(['ffmpeg', '-hide_banner', '-i', wav, '-af', 'volumedetect', '-f', 'null', '-'], check=True, capture_output=True, text=True).stderr
+    return -18.5 - float(re.search(r'mean_volume: (-?[0-9.]+)', log)[1])
+
 inputs = ['-i', os.path.join(OUT, 'raw.webm')]
 delays = []
 for i, m in enumerate(marks['marks'], 1):
-    inputs += ['-i', os.path.join(WORK, 'audio', f"{m['key']}.wav")]
+    wav = os.path.join(WORK, 'audio', f"{m['key']}.wav")
+    inputs += ['-i', wav]
     ms = int(m['video_at'] * 1000)
-    delays.append(f"[{i}:a]adelay={ms}|{ms}[a{i}]")
+    delays.append(f"[{i}:a]volume={gain(wav):.2f}dB,adelay={ms}:all=1[a{i}]")
 n = len(marks['marks'])
-mix = ''.join(f"[a{i}]" for i in range(1, n + 1)) + f"amix=inputs={n}:normalize=0,alimiter=limit=0.95[aout]"
+mix = ''.join(f"[a{i}]" for i in range(1, n + 1)) + f"amix=inputs={n}:normalize=0,alimiter=limit=0.89:level=false[aout]"
 raw_len = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', raw]))
 last = marks['marks'][-1]
-total = min(raw_len, last['video_at'] + durations[last['key']] + 1.4)
+total = min(raw_len, last['video_at'] + timing[last['key']]['length'] + 1.4)
 srt = srt_path.replace(':', '\\:')
-style = "FontName=Inter,FontSize=8,PrimaryColour=&H00FFFFFF,OutlineColour=&H99000000,BackColour=&H99000000,BorderStyle=4,Outline=1,Shadow=0,MarginV=22,MarginL=80,MarginR=80,Bold=0"
-# The clock strip is painted over with the page's own background colour.
-vf = f"fps=30,drawbox=x=0:y=0:w=100:h=6:color=0x0b0f1a:t=fill,subtitles='{srt}':force_style='{style}',fade=t=in:st=0:d=0.6,fade=t=out:st={total - 0.8:.2f}:d=0.8,format=yuv420p"
+# Klose's toast: white on an ink box, above the canvas's action bar and its messages,
+# and right of the lower-left sketch.
+style = "FontName=Gabarito,FontSize=9.5,PrimaryColour=&H00FFFFFF,OutlineColour=&H002B2014,BackColour=&H002B2014,BorderStyle=3,Outline=2.4,Shadow=0,MarginV=38,MarginL=130,MarginR=10,Bold=0"
+# The clock strip is painted over with the page beside it, which is a flat colour in every scene.
+HIDE_CLOCK = 'split[page][patch];[patch]crop=100:6:104:0[flat];[page][flat]overlay=0:0'
+vf = f"fps=30,{HIDE_CLOCK},subtitles='{srt}':force_style='{style}',fade=t=in:st=0:d=0.6,fade=t=out:st={total - 0.8:.2f}:d=0.8,format=yuv420p"
 subprocess.run(['ffmpeg', '-y', '-v', 'error', *inputs, '-filter_complex', ';'.join(delays + [mix]), '-map', '0:v', '-map', '[aout]',
                 '-vf', vf, '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
                 '-t', f"{total:.2f}", final], check=True)
@@ -94,5 +100,5 @@ subprocess.run(['ffmpeg', '-y', '-v', 'error', *inputs, '-filter_complex', ';'.j
 # A poster frame from the canvas scene, for READMEs and link previews.
 canvas_at = next(m['video_at'] for m in marks['marks'] if m['key'] == 'canvas') + 2.5
 poster = os.path.splitext(final)[0] + '.png'
-subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', f"{canvas_at:.2f}", '-i', raw, '-vf', 'drawbox=x=0:y=0:w=100:h=6:color=0x0b0f1a:t=fill', '-frames:v', '1', poster], check=True)
+subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', f"{canvas_at:.2f}", '-i', raw, '-vf', HIDE_CLOCK, '-frames:v', '1', poster], check=True)
 print('wrote', final, 'and', poster)

@@ -10,7 +10,7 @@ WORK = os.path.join(HERE, '.work')
 OUT = os.path.join(WORK, 'out')
 marks = json.load(open(os.path.join(OUT, 'marks.json')))
 narration = json.load(open(os.path.join(HERE, 'narration.json')))
-durations = json.load(open(os.path.join(WORK, 'audio', 'durations.json')))
+timing = json.load(open(os.path.join(WORK, 'audio', 'timing.json')))
 final = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', '..', 'docs', 'videos', 'hosted-canvas-demo.mp4')
 os.makedirs(os.path.dirname(final), exist_ok=True)
 raw = os.path.join(OUT, 'raw.webm')
@@ -38,7 +38,7 @@ def video_time(wall):
             return vt
     return wall
 
-# Captions: one cue per sentence, sharing the scene's narration time by character count.
+# Captions: one cue per sentence, from when the voice starts it.
 # The voice reads URLs and commands spelled out; the captions show them as written.
 CAPTION_FIXES = [
     ('klose grid dot com slash canvas', 'klosegrid.com/canvas'),
@@ -60,29 +60,32 @@ for m in marks['marks']:
     for a, b in CAPTION_FIXES:
         text = text.replace(a, b)
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
-    total_chars = sum(len(s) for s in sentences)
-    t = m['video_at']
-    for s in sentences:
-        d = durations[m['key']] * len(s) / total_chars
-        cues.append((t, t + d - 0.08, s))
-        t += d
+    times = [*timing[m['key']]['sentences'], timing[m['key']]['length']]
+    assert len(times) == len(sentences) + 1, f"{m['key']}: narration.json changed since voice.py ran"
+    for s, start, end in zip(sentences, times, times[1:]):
+        cues.append((m['video_at'] + start, m['video_at'] + end - 0.08, s))
 srt_path = os.path.join(OUT, 'captions.srt')
 with open(srt_path, 'w') as f:
     for i, (a, b, s) in enumerate(cues, 1):
         f.write(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{s}\n\n")
 
-# Audio: each scene's narration delayed to its mark, then mixed.
+# Audio: each scene's narration brought to one loudness, delayed to its mark, then mixed.
+def gain(wav):
+    log = subprocess.run(['ffmpeg', '-hide_banner', '-i', wav, '-af', 'volumedetect', '-f', 'null', '-'], check=True, capture_output=True, text=True).stderr
+    return -18.5 - float(re.search(r'mean_volume: (-?[0-9.]+)', log)[1])
+
 inputs = ['-i', os.path.join(OUT, 'raw.webm')]
 delays = []
 for i, m in enumerate(marks['marks'], 1):
-    inputs += ['-i', os.path.join(WORK, 'audio', f"{m['key']}.wav")]
+    wav = os.path.join(WORK, 'audio', f"{m['key']}.wav")
+    inputs += ['-i', wav]
     ms = int(m['video_at'] * 1000)
-    delays.append(f"[{i}:a]adelay={ms}|{ms}[a{i}]")
+    delays.append(f"[{i}:a]volume={gain(wav):.2f}dB,adelay={ms}:all=1[a{i}]")
 n = len(marks['marks'])
-mix = ''.join(f"[a{i}]" for i in range(1, n + 1)) + f"amix=inputs={n}:normalize=0,alimiter=limit=0.95[aout]"
+mix = ''.join(f"[a{i}]" for i in range(1, n + 1)) + f"amix=inputs={n}:normalize=0,alimiter=limit=0.89:level=false[aout]"
 raw_len = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', raw]))
 last = marks['marks'][-1]
-total = min(raw_len, last['video_at'] + durations[last['key']] + 1.4)
+total = min(raw_len, last['video_at'] + timing[last['key']]['length'] + 1.4)
 srt = srt_path.replace(':', '\\:')
 # Klose's toast: white on an ink box, above the canvas's action bar and its messages,
 # and right of the lower-left sketch.

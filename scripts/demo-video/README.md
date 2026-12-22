@@ -28,17 +28,23 @@ so every preview is rendered with OnCue's tokens. The "agent" is the script writ
   too, and spells URLs and commands properly there.
 - `pages/`: the intro and outro cards, in Klose's own look (`card.css`, after `DESIGN.md`).
 - `harness.mjs`: the static host, the folder shim, a drawn cursor and the agent's writes.
-- `record.mjs`: the choreography, paced to the narration's measured durations.
+- `voice.py`: speaks the narration with Gemini and notes when each sentence starts. It says the
+  name as "close".
+- `record.mjs`: the choreography, paced to those sentences.
 - `assemble.py`: mixes the narration at each scene's start, burns captions, encodes the MP4
   and a poster PNG.
 
 ## Requirements
 
 Node 18+, Playwright with Chromium (`npx playwright install chromium`), ffmpeg built with libass,
-Python 3 with `pip install piper-tts`, and the [CueHost](https://github.com/adityakarki99/CueHost)
-repo checked out next to this one (or `DEMO_REPO=/path/to/CueHost`). For the type to match,
-install Manrope and Fraunces (OnCue's) and Gabarito (Klose's, for the captions) on the machine, all
-on Google Fonts; the preview sandbox can't load web fonts. The Piper voice (en_US lessac, about 60 MB) is fetched once into `.work/`.
+Python 3, and the [CueHost](https://github.com/adityakarki99/CueHost) repo checked out next to this
+one (or `DEMO_REPO=/path/to/CueHost`). For the type to match, install Manrope and Fraunces (OnCue's)
+and Gabarito (Klose's, for the captions) on the machine, all on Google Fonts; the preview sandbox
+can't load web fonts.
+
+The voice is Gemini 3.8 Flash TTS, so `voice.py` needs a [Gemini API key](https://aistudio.google.com/apikey)
+in `GEMINI_API_KEY`; a run costs about two US cents. `GEMINI_VOICE` picks another voice (the video
+uses Achird). Each run is a new take, and the recording follows whatever pace it has.
 
 ```bash
 scripts/demo-video/run.sh                 # → docs/videos/hosted-canvas-demo.mp4 (+ .png poster)

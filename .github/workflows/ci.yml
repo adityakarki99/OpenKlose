@@ -42,6 +42,24 @@ jobs:
       - name: Test
         run: npm test
 
+  # The stage starts programs and builds paths, which Windows does its own way.
+  stage-windows:
+    name: stage (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: A real app starts on the stage
+        run: node apps/desktop/scripts/check-stage.mjs (Get-Command node).Source bin/klose.js
+
   build:
     name: build
     runs-on: ubuntu-24.04

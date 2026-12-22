@@ -103,9 +103,9 @@ browser holds the drawing, and a file on disk makes it portable. Klose's data wa
 files and the canvas. The hosted canvas removes it.
 
 `npm run build:static` (`scripts/build-static.mjs`) builds the same canvas with
-`VITE_KLOSE_STATIC=1`, which sets `STATIC` in `lib/mode.ts`, into `web/static`.
-`.github/workflows/pages.yml` publishes that folder to GitHub Pages on every push to `main`. In
-that build:
+`VITE_KLOSE_STATIC=1`, which sets `STATIC` in `lib/mode.ts`, into `web/static`, a folder any static
+host can serve. klosegrid.com/canvas is a copy of it committed to the website's repo, so it changes
+when that copy is rebuilt, not on a push here. In that build:
 
 - `App.tsx` is `StaticApp`: hash routes (any static host serves them), the front door is
   `pages/OpenRepoPage.tsx`, and every other page needs an open folder (`RequireFolder`, which

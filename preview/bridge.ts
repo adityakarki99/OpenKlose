@@ -14,7 +14,10 @@
  */
 import { acceptFromCanvas, BRIDGE_VERSION } from '../lib/bridgeProtocol.js';
 import { elementInfo, measurePins, styleTargets } from '../lib/elementInfo.js';
+import { stepProblem } from '../server/recording.js';
+import { act, record, settled, whereNow } from './recorder';
 import { capture } from './screenshot';
+import { watchPasswords } from './secret';
 
 (() => {
   if (window.parent === window) return; // not framed: nothing to talk to
@@ -30,6 +33,7 @@ import { capture } from './screenshot';
   let lastSize = '';
 
   const root = () => document.body;
+  watchPasswords(document);
 
   function post(message: Record<string, unknown>) {
     if (!state.origin || !state.nonce) return;
@@ -111,13 +115,56 @@ import { capture } from './screenshot';
     document.documentElement.style.cursor = value ? 'crosshair' : '';
   }
 
-  async function handleCapture(id: string, scale: unknown) {
+  // Recording a flow (recorder.ts). Each screen's picture follows its step, under an id of the canvas's kind.
+  let recorder: ReturnType<typeof record> | null = null;
+  let pictures = 0;
+  function setRecording(value: boolean) {
+    recorder?.stop();
+    recorder = null;
+    if (!value) return;
+    recorder = record(root(), (event, picture) => {
+      const id = picture ? `rec-${Date.now()}-${++pictures}` : undefined;
+      // The picture is started first: the copy of the page is made in this very moment.
+      if (id) void handleCapture(id, 1, true);
+      post({ type: 'recorded', ...event, ...(id ? { picture: id } : {}) });
+    });
+  }
+
+  // The page is about to go: a slow server can keep it standing for seconds after the click that ends it.
+  let leavingSince = 0;
+  window.addEventListener('beforeunload', () => (leavingSince = performance.now()));
+  /** While the page is going, nothing more is done or said here: the next page carries on. One that stays after all does too. */
+  const unlessLeaving = async () => {
+    while (leavingSince && performance.now() - leavingSince < 20_000) await new Promise((resolve) => setTimeout(resolve, 100));
+    leavingSince = 0;
+  };
+
+  async function handleAct(id: string, step: unknown) {
+    // Doing things in an app is only for one that can't reach anything real.
+    if (!(window as any).__KLOSE_STAGE__) return post({ type: 'acted', id, ok: false, message: 'Flows are only played on the stage' });
+    const problem = stepProblem(step);
+    if (problem) return post({ type: 'acted', id, ok: false, message: problem });
+    try {
+      await act(root(), step, async () => {
+        await unlessLeaving();
+        post({ type: 'acting', id });
+      });
+      await unlessLeaving();
+      post({ type: 'acted', id, ok: true });
+    } catch (error) {
+      post({ type: 'acted', id, ok: false, message: error instanceof Error ? error.message : 'That step could not be done' });
+    }
+  }
+
+  async function handleCapture(id: string, scale: unknown, viewport = false) {
+    const where = whereNow();
     try {
       const dataUrl = await capture(root(), {
+        viewport,
         scale: typeof scale === 'number' ? scale : undefined,
         background: getComputedStyle(document.body).backgroundColor || '#ffffff',
       });
-      post({ type: 'captured', id, dataUrl });
+      post({ type: 'captured', id, dataUrl, ...where });
     } catch (error) {
       post({ type: 'captured', id, message: error instanceof Error ? error.message : 'Screenshot failed' });
     }
@@ -145,7 +192,15 @@ import { capture } from './screenshot';
         reportPins();
         break;
       case 'capture':
-        if (typeof message.id === 'string') void handleCapture(message.id, message.scale);
+        // Of the window as it is now: for a recording, once the page has come to rest, and with what is still being typed.
+        if (message.viewport) recorder?.flush();
+        if (typeof message.id === 'string') void (message.viewport ? settled() : Promise.resolve()).then(() => handleCapture(message.id, message.scale, !!message.viewport));
+        break;
+      case 'record':
+        setRecording(!!message.value);
+        break;
+      case 'act':
+        if (typeof message.id === 'string') void handleAct(message.id, message.step);
         break;
     }
   });

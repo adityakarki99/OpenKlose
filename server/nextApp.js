@@ -230,7 +230,7 @@ function parseJsonc(text) {
 }
 
 /** The path aliases of tsconfig.json (or jsconfig.json): `{ paths: [[pattern, [absolute target]]], baseUrl }`. */
-async function aliasesOf(root) {
+export async function aliasesOf(root) {
   const load = async (file, depth) => {
     const text = await readText(file);
     if (text === null || depth > 4) return {};
@@ -285,7 +285,7 @@ function packageDir(root, name) {
 }
 
 /** What an import leads to: `{ file }`, `{ pkg }`, `{ missing: true }`, or `{}` when it can't be told. */
-function resolveImport(ctx, from, rawSpec) {
+export function resolveImport(ctx, from, rawSpec) {
   const spec = rawSpec.replace(/\?.*$/, '');
   if (/^[a-z][a-z+.-]*:/i.test(spec) || isBuiltin(spec) || spec.startsWith('/')) return {};
   if (spec === '.' || spec === '..' || /^\.\.?\//.test(spec)) {

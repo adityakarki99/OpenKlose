@@ -3,8 +3,12 @@
  * checked, where a new sketch lands, what a new project looks like, the demo
  * sketch. Shared by server/store.js (Node, over .klose/projects/ on disk) and
  * lib/folderStore.js (the hosted canvas, over a folder the browser was given),
- * so both write the same records. No imports, so it bundles into the canvas.
+ * so both write the same records. Imports nothing from Node, so it bundles into
+ * the canvas.
  */
+import { recordedBrief, recordedProblem } from './recording.js';
+import { commentsProblem, isAgent, isFeedback, threadStatus } from './thread.js';
+import { chosenVariant, variantsProblem } from './variants.js';
 
 // Project ids are always generated UUIDs. Route params and file names reach
 // the stores straight from the outside, so anything that isn't a well-formed
@@ -86,18 +90,24 @@ export function feedbackOf(projects, { includeResolved = false } = {}) {
   return projects.flatMap((project) =>
     (project.nodes || []).flatMap((node) =>
       (node.comments || [])
-        .filter((comment) => includeResolved || !comment.resolvedAt)
+        // What the agent said itself is no feedback until the user answers it.
+        .filter((comment) => includeResolved || (!comment.resolvedAt && isFeedback(comment)))
         .map((comment) => ({
           projectId: project.id,
           projectName: project.name,
           nodeId: node.id,
           nodeName: node.name,
           builtFilePath: node.builtFilePath || null,
+          ...(node.route ? { route: node.route } : {}),
+          ...(node.recorded ? { recorded: recordedBrief(node) } : {}),
           commentId: comment.id,
           text: comment.text,
           createdAt: comment.createdAt,
           element: comment.element || null,
-          status: comment.resolvedAt ? 'resolved' : comment.sentAt ? 'sent' : 'new',
+          status: threadStatus(comment),
+          ...(isAgent(comment) ? { by: 'agent' } : {}),
+          ...(comment.replies?.length ? { replies: comment.replies.map((r) => ({ by: isAgent(r) ? 'agent' : 'user', text: r.text, createdAt: r.createdAt })) } : {}),
+          ...(comment.variant ? { variant: comment.variant } : {}),
           ...(comment.resolvedAt ? { resolvedAt: comment.resolvedAt, resolution: comment.resolution || null } : {}),
           ...(comment.triage
             ? {
@@ -111,6 +121,27 @@ export function feedbackOf(projects, { includeResolved = false } = {}) {
             : {}),
         }))
     )
+  );
+}
+
+/** The versions the user picked of what is already in the repo, waiting to be built. */
+export function chosenOf(projects) {
+  return projects.flatMap((project) =>
+    (project.nodes || []).flatMap((node) => {
+      const chosen = chosenVariant(node);
+      if (!chosen) return [];
+      return [{
+        projectId: project.id,
+        nodeId: node.id,
+        nodeName: node.name,
+        builtFilePath: node.builtFilePath || null,
+        ...(node.route ? { route: node.route } : {}),
+        variantId: chosen.id,
+        name: chosen.name || null,
+        note: chosen.note || null,
+        status: chosen.sentAt ? 'sent' : 'new',
+      }];
+    })
   );
 }
 
@@ -147,7 +178,7 @@ export const DEMO_NODE = {
 };
 
 /** What `.klose/.gitignore` lists: the per-machine files Klose writes next to the projects. */
-export const KLOSE_GITIGNORE = ['server.json', 'server.log', 'canvas.json', 'shares/'];
+export const KLOSE_GITIGNORE = ['server.json', 'server.log', 'canvas.json', 'shares/', 'stage-running.json', 'stage.log'];
 
 // ── Live frame cards ────────────────────────────────────────────────────────
 
@@ -238,7 +269,9 @@ export function liveNodeProblem(node) {
   if (props) return props;
   const flow = flowNodeProblem(node);
   if (flow) return flow;
-  const mapFields = mapFieldsProblem(node);
+  const said = commentsProblem(node.comments) || variantsProblem(node.variants);
+  if (said) return said;
+  const mapFields = mapFieldsProblem(node) || recordedProblem(node.recorded);
   if (mapFields) return mapFields;
   if (node.url !== undefined && node.url !== null && !isAllowedLiveUrl(node.url)) {
     return `Live card url must be http(s) on localhost, 127.0.0.1, [::1] or *.localhost, with no credentials: ${JSON.stringify(node.url)}`;

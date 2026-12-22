@@ -175,3 +175,28 @@ test('a framed page that is not the canvas gets no answer from the bridge', { sk
   assert.equal(answered, null);
   await page.close();
 });
+
+test('a flow is recorded on an ordinary dev server too, and nothing is pressed there again', { skip }, async () => {
+  const { page, project, node } = await open({ name: 'Bridged', route: '/', url: `http://127.0.0.1:${appPort}/` });
+  await select(page, node);
+  await page.getByRole('button', { name: 'Record a flow' }).click();
+  await page.getByRole('form', { name: 'Recording a flow' }).waitFor();
+  const frame = page.frameLocator(`[data-node-id="${node.id}"] iframe`);
+  await frame.locator('#target').waitFor();
+  await page.waitForTimeout(500);
+  await frame.locator('#target').evaluate((el) => el.addEventListener('click', () => (document.querySelector('h1').textContent = 'Picked')));
+  await frame.locator('#target').click();
+  await page.waitForTimeout(700);
+  await page.getByRole('textbox', { name: 'Name of the flow' }).fill('Pick');
+  await page.getByRole('button', { name: 'Save flow' }).click();
+  let saved = [];
+  for (let i = 0; i < 80 && !saved.length; i++) {
+    await page.waitForTimeout(100);
+    saved = (await store.getProject(cwd, project.id)).nodes.filter((n) => n.recorded);
+  }
+  assert.deepEqual(saved.map((n) => n.name), ['Title', 'Picked']);
+  const card = page.locator(`[data-node-id="${saved[1].id}"]`);
+  await card.locator('img').first().waitFor();
+  assert.equal(await card.getByRole('button', { name: 'Live' }).count(), 0);
+  await page.close();
+});

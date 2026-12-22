@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MoreHorizontal, Palette, Scan, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MoreHorizontal, Palette, RotateCcw, Scan, Sparkles, Trash2, Waypoints, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
 import { buildLintText, findingLine } from '../../lib/lintText.js';
@@ -21,6 +21,10 @@ interface SketchToolbarProps {
   /** Whether there is code behind the preview to look at. */
   canShowCode?: boolean;
   onScreenshot: (toClipboard: boolean) => void;
+  /** Live pages: load the page again, from the address the card was made for. */
+  onReload?: () => void;
+  /** Live pages: record what is done in it as a flow. */
+  onRecord?: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onUpdate: (id: string, updates: Partial<ComponentNode>) => void;
@@ -331,6 +335,8 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   onToggleCode,
   canShowCode = true,
   onScreenshot,
+  onReload,
+  onRecord,
   onDuplicate,
   onDelete,
   onUpdate,
@@ -384,6 +390,16 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       <div role="toolbar" aria-label={`${node.name || 'Untitled sketch'} actions`} className="box relative flex items-center gap-0.5 whitespace-nowrap p-1">
+        {onRecord && (
+          <button type="button" className="btn-quiet min-h-8 px-2.5 text-[15px]" onClick={onRecord} title="Click through your app; each screen becomes a card, in a row">
+            <Waypoints size={15} aria-hidden="true" /> Record a flow
+          </button>
+        )}
+        {onReload && (
+          <button type="button" className={iconBtn} onClick={onReload} aria-label="Back to the start of this page" title="Load this page again, from where the card starts">
+            <RotateCcw size={15} />
+          </button>
+        )}
         {hasPreview && (
           <>
             <button

@@ -73,3 +73,9 @@ test('fitting keeps clear of what floats over the canvas, and may use the margin
 test('a window too narrow for the side panels is fitted as if they were not there', () => {
   assert.deepEqual(freeArea({ width: 390, height: 844 }, { left: 100, right: 400 }), { x: 0, y: 0, width: 390, height: 844 });
 });
+
+test('fitView shows what is too long for the smallest zoom from where it starts', () => {
+  const view = fitView({ x: 1000, y: 500, width: 30000, height: 800 }, { width: 1440, height: 900 }, { padding: 64 });
+  assert.equal(view.zoom, 0.1);
+  assert.equal(view.scrollLeft, 1000 * 0.1 - 64);
+});

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Copy, List, MessageSquarePlus, Paintbrush, Plus, Redo, Undo } from 'lucide-react';
+import { AppWindow, Check, Copy, List, MessageSquarePlus, Paintbrush, Plus, Redo, Undo } from 'lucide-react';
 import { MOD } from './ShortcutsDialog';
 
 export type Tool = 'comment' | 'style' | null;
@@ -12,11 +12,18 @@ interface ActionBarProps {
   styleBlocked: string | null;
   canComment: boolean;
   onAdd: () => void;
+  /** Opens the list of the app's own pages. Absent on a canvas that isn't next to a repo. */
+  onPages?: () => void;
+  pagesOpen?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
   open: number;
+  /** What there is for the agent: a comment of its own the user hasn't answered is not. */
+  sendable: number;
+  /** Open comments where the agent spoke last. */
+  waiting: number;
   fresh: number;
   listOpen: boolean;
   onToggleList: () => void;
@@ -32,11 +39,16 @@ const Word: React.FC<{ children: React.ReactNode }> = ({ children }) => <span cl
  * The one bar of the canvas: the tools on the left, and on the right the
  * comments and handing them to the agent, which is where the work ends.
  */
-export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onUndo, onRedo, canUndo, canRedo, open, fresh, listOpen, onToggleList, onCopy, copied }) => (
+export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onPages, pagesOpen = false, onUndo, onRedo, canUndo, canRedo, open, sendable, waiting, fresh, listOpen, onToggleList, onCopy, copied }) => (
   <div role="toolbar" aria-label="Canvas tools" className="box flex max-w-full items-center gap-0.5 p-1.5">
     <button type="button" className="btn-quiet @max-[1090px]:px-2" onClick={onAdd} aria-label="New sketch" title="Add a sketch (N)">
       <Plus size={17} /> <Word>New</Word>
     </button>
+    {onPages && (
+      <button type="button" className="btn-quiet @max-[1090px]:px-2" onClick={onPages} aria-expanded={pagesOpen} aria-label="Pages of your app" title="Put a real page of your app on the canvas (P)">
+        <AppWindow size={17} /> <Word>Pages</Word>
+      </button>
+    )}
     <button type="button" className="btn-quiet @max-[520px]:px-2" data-tool="comment" onClick={onComment} disabled={!canComment} aria-pressed={tool === 'comment'} title="Point at something and say what should change (C)">
       <MessageSquarePlus size={17} /> <span className="@max-[520px]:sr-only">Comment</span>
     </button>
@@ -64,22 +76,23 @@ export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, 
       className="btn-quiet @max-[1090px]:px-2"
       onClick={onToggleList}
       aria-expanded={listOpen}
-      aria-label={`${listOpen ? 'Hide' : 'Show'} comments, ${open} open`}
+      aria-label={`${listOpen ? 'Hide' : 'Show'} comments, ${open} open${waiting ? `, ${waiting} for you` : ''}`}
       title={listOpen ? 'Hide the comment list' : 'Every comment on this canvas'}
     >
       <List size={17} />
+      {waiting > 0 && <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full border-[1.5px] border-app-on-action bg-app-action" aria-hidden="true" />}
       <span className="tabular-nums">{open}<Word> comment{open === 1 ? '' : 's'}</Word></span>
     </button>
     <button
       type="button"
       className="btn-primary ml-1"
       onClick={onCopy}
-      disabled={open === 0}
-      title={fresh ? 'Copy what the agent has not been given yet, ready to paste into it' : open ? 'The agent has these already; copy them once more' : 'Comments you add are copied for the agent here'}
+      disabled={sendable === 0}
+      title={fresh ? 'Copy what the agent has not been given yet, ready to paste into it' : sendable ? 'The agent has these already; copy them once more' : 'Comments you add are copied for the agent here'}
     >
       {copied ? <Check size={16} /> : <Copy size={16} />}
       <span aria-live="polite">
-        {copied ? 'Copied' : open === 0 ? 'Copy' : fresh ? `Copy ${fresh} new` : `Copy ${open} again`}
+        {copied ? 'Copied' : sendable === 0 ? 'Copy' : fresh ? `Copy ${fresh} new` : `Copy ${sendable} again`}
         <span className={copied ? 'hidden' : '@max-[520px]:sr-only'}> for agent</span>
       </span>
     </button>

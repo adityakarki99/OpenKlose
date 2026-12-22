@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { JEV_MODEL, JevError, callJev } from './jev.js';
+import { isAgent, isFeedback } from './thread.js';
 
 /**
  * Feedback triage: before the agent reads a sketch's open comments, Jev
@@ -49,6 +50,7 @@ function commentState(comment) {
   const el = comment.element;
   return {
     text: (comment.text || '').slice(0, COMMENT_CHARS),
+    ...(comment.replies?.length ? { replies: comment.replies.slice(-4).map((r) => `${isAgent(r) ? 'agent' : 'user'}: ${r.text.slice(0, COMMENT_CHARS)}`) } : {}),
     element: el ? { tag: el.tagName || '', text: (el.text || '').slice(0, 100), classes: (el.classes || '').slice(0, 150) } : null,
   };
 }
@@ -100,7 +102,7 @@ export function readTriageAnswers(data, comments) {
 
 /** The open comments on `node` whose cached triage doesn't match what would be sent now. */
 export function pendingTriage(node, { force = false } = {}) {
-  return (node.comments || []).filter((c) => !c.resolvedAt && (force || c.triage?.key !== triageKey(node, c)));
+  return (node.comments || []).filter((c) => !c.resolvedAt && isFeedback(c) && (force || c.triage?.key !== triageKey(node, c)));
 }
 
 /**
@@ -116,7 +118,7 @@ export async function triageComments(nodes, { apiKey, baseUrl, fetchImpl, timeou
   const summary = { total: 0, triaged: 0, cached: 0, failed: 0, error: null };
   const batches = [];
   for (const node of nodes) {
-    const open = (node.comments || []).filter((c) => !c.resolvedAt);
+    const open = (node.comments || []).filter((c) => !c.resolvedAt && isFeedback(c));
     const pending = pendingTriage(node, { force });
     summary.total += open.length;
     summary.cached += open.length - pending.length;

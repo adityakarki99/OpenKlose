@@ -22,6 +22,11 @@ import { HttpError } from './errors.js';
 import { addRepoFolder, finishSetup, installGlobalSkills, resetSetup, setupState } from './setup.js';
 import { classifyProject, lintNode, triageProject } from './insights.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys, settlePages, syncRegistry } from './harness.js';
+import { StageError, loadStage, resetStage, stageInfo, stageRequests, startStage, stopStage } from './stage.js';
+import { readFlowGraph } from './flowGraph.js';
+import { routeParams, worldName } from './stageCore.js';
+import { withVariants } from './variants.js';
+import { defaultDevServer, detectRouters, discoverRoutes, fillRoute, harnessPathOf } from './routes.js';
 import { HARNESS_SETTINGS, SKETCH_SETTINGS, harnessSetting, sketchSetting, writeSettings } from './settings.js';
 
 const MIME = {
@@ -195,6 +200,20 @@ function createRepoEvents(root) {
  * given; without a key, everything Jev-backed answers JEV_UNAVAILABLE and the
  * plain index keeps working.
  */
+
+const GRAPH_TTL_MS = 5000;
+const graphs = new Map(); // root -> { at, graph: Promise }
+
+/** The app's links, read again at most every few seconds: it goes through the whole source. */
+function flowGraph(root) {
+  const known = graphs.get(root);
+  if (known && Date.now() - known.at < GRAPH_TTL_MS) return known.graph;
+  const entry = { at: Date.now(), graph: readFlowGraph(root) };
+  entry.graph.catch(() => graphs.delete(root));
+  graphs.set(root, entry);
+  return entry.graph;
+}
+
 export function createKloseServer({ cwd = process.cwd(), publicDir, version = null, hub = null, jev = jevFromEnv() } = {}) {
   // Where cached classifications live: the hub's home, or ~/.klose for a single repo.
   const home = hub ? hub.home : kloseHome();
@@ -272,7 +291,7 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
     if (parts[0] === 'harness' && parts[1] === 'accept' && parts.length === 2 && req.method === 'POST') {
       const { nodeId } = await readBody(req);
       const projects = await readAllProjects(store, root);
-      const nodes = projects.flatMap((p) => p.nodes || []).filter((n) => n.id === nodeId);
+      const nodes = projects.flatMap((p) => withVariants(p.nodes)).filter((n) => n.id === nodeId);
       if (typeof nodeId !== 'string' || !nodes.length) throw new HttpError(`No sketch ${JSON.stringify(nodeId)} in this repo`, 404, 'NODE_NOT_FOUND');
       try {
         await acceptPendingSketches(root, nodes, projects);
@@ -281,6 +300,58 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
         throw new HttpError(err.message, 400, 'NO_HARNESS');
       }
       sendJson(res, 200, await harnessInfo());
+      return true;
+    }
+
+    // The stage (server/stage.js): the repo's own app, run with stand-ins. Only a
+    // person's press of a button starts it from here: it runs the repo's code.
+    if (parts[0] === 'stage' && parts.length <= 2) {
+      try {
+        if (only('stage') && req.method === 'GET') {
+          sendJson(res, 200, await stageInfo(root));
+          return true;
+        }
+        if (only('stage') && req.method === 'POST') {
+          const { action, world } = await readBody(req);
+          if (action === 'up') await startStage(root, { wait: false });
+          else if (action === 'down') await stopStage(root);
+          else if (action === 'reset') await resetStage(root, { world: typeof world === 'string' ? worldName(world) : undefined });
+          else throw new HttpError('action must be up, down or reset', 400, 'INVALID_ACTION');
+          sendJson(res, 200, await stageInfo(root));
+          return true;
+        }
+        if (parts[1] === 'requests' && req.method === 'GET') {
+          sendJson(res, 200, await stageRequests(root));
+          return true;
+        }
+      } catch (err) {
+        if (!(err instanceof StageError)) throw err;
+        throw new HttpError(err.message, 409, 'STAGE');
+      }
+    }
+
+    // The app's pages, read off its files, for opening one on the canvas.
+    if (only('pages') && req.method === 'GET') {
+      const routers = await detectRouters(root);
+      const routes = await discoverRoutes(root, { harnessPath: await harnessPathOf(root), routers });
+      const stage = await loadStage(root).catch(() => null);
+      sendJson(res, 200, {
+        // Where a page is opened: the app's usual address if it has one (the canvas shows it from the stage while that runs).
+        base: (await stageInfo(root)).devServer || (stage ? `http://localhost:${stage.port}` : null) || (await defaultDevServer(root, routers)),
+        pages: routes
+          // A catch-all without a name is where unknown addresses end up, not a page to look at.
+          .filter((r) => r.kind === 'page' && !r.path.endsWith('/[...splat]'))
+          .map(({ path: route, file, params }) => {
+            const values = routeParams(route, stage);
+            return { route, file, params, values, pathname: fillRoute(route, values).pathname ?? null };
+          }),
+      });
+      return true;
+    }
+
+    // How the app's pages lead to each other, read off its source.
+    if (only('flow-graph') && req.method === 'GET') {
+      sendJson(res, 200, await flowGraph(root));
       return true;
     }
 
@@ -300,7 +371,8 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
     if (only('feedback') && req.method === 'GET') {
       const projectId = url.searchParams.get('project') || undefined;
       const feedback = await store.listFeedback(root, { projectId, includeResolved: url.searchParams.get('all') === '1' });
-      sendJson(res, 200, { count: feedback.length, feedback });
+      const chosen = await store.listChosen(root, { projectId });
+      sendJson(res, 200, { count: feedback.length, feedback, ...(chosen.length ? { chosen } : {}) });
       return true;
     }
     // Ask Jev what each open comment asks for and how much work it is.

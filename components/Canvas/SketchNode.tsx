@@ -4,7 +4,7 @@ import { Comment, ComponentNode, LintResult, PinPosition, SelectedElementInfo, S
 import { RESIZE_HANDLE_HIT_SIZE, RESIZE_HANDLE_SIZE } from '../../constants';
 import { copyImageToClipboard, downloadDataUrl, screenshotFileName } from '../../services/exportService';
 import Preview, { PreviewHandle } from '../Runtime/Preview';
-import LivePreview from '../Runtime/LivePreview';
+import LivePreview, { LiveHandle, RecordedEvent, Shot } from '../Runtime/LivePreview';
 import CodeView from './CodeView';
 import { SketchSizePanel, SketchToolbar } from './SketchToolbar';
 import { CommentPins, EdgePins } from './CommentPins';
@@ -16,8 +16,13 @@ import { PIN, edgePin } from '../../lib/pinLayout.js';
 import { openComments } from '../../lib/feedback.js';
 import { MAX_SNAPSHOT_CHARS } from '../../server/storeCore.js';
 import { harnessAddress } from '../../server/harnessCore.js';
+import { stageAddress } from '../../server/stageCore.js';
+import { resetStage, startStage, useStage } from '../../services/stageService';
 import { acceptSketch, getHarness, HARNESS_AVAILABLE, HarnessInfo } from '../../services/harnessService';
 import { repoImports } from '../../lib/sketchImports.js';
+import { variantLetter, variantNode } from '../../server/variants.js';
+import { isFeedback } from '../../server/thread.js';
+import { VariantTabs } from './VariantTabs';
 import RealOnlyNotice from './RealOnlyNotice';
 
 // Its own chunk: it brings a parser, and most sessions never open it.
@@ -27,6 +32,15 @@ const pickId = (use: 'comment' | 'style', element: SelectedElementInfo) => `${us
 
 /** Whether an element can be restyled by hand: a built card shows its real file and a live card its page, neither drawn from this sketch's code. */
 export const canStyleSketch = (node: ComponentNode) => !!node.code && !node.url && node.status !== 'built';
+
+/** Which version of the design a comment is about: null is the original. */
+export const versionOf = (node: ComponentNode, comment: Comment): string | null => (node.variants?.some((v) => v.id === comment.variant) ? comment.variant! : null);
+
+/** What a card shows: itself, or the version of it that is being looked at. */
+export const drawnNode = (node: ComponentNode, viewing: string | null): ComponentNode => {
+  const variant = node.variants?.find((v) => v.id === viewing);
+  return variant ? variantNode(node, variant) : node;
+};
 
 /** A bridged live card refreshes its fallback snapshot at most this often (per card, per page session). */
 const SNAPSHOT_MIN_INTERVAL_MS = 3 * 60 * 1000;
@@ -38,6 +52,13 @@ const lastSnapshotAt = new Map<string, number>();
 
 const BRIDGE_HINT =
   'To comment on an element in this page, add <script src="http://localhost:<klose-port>/klose-bridge.js"></script> to it. Until then, comments attach to the whole card.';
+
+const STAGE_HINT = 'To comment on an element in this page, let Klose run your app: open Pages in the bar below and start it. Until then, comments attach to the whole card.';
+
+/** The copy of the app's data a flow on this card is recorded in. */
+export const recordingWorld = (id: string) => `rec-${id}`;
+
+const RECORDED_HINT = 'This is a picture of the screen. To point at something in it, press Live at the top of the card first.';
 
 interface SketchNodeProps {
   node: ComponentNode;
@@ -58,6 +79,14 @@ interface SketchNodeProps {
   onDraftChange: (id: string, text: string) => void;
   /** The comment opened from its pin or from the list. */
   activeComment?: Comment | null;
+  /** What is typed as an answer to it. */
+  replyDraft: string;
+  onReplyDraftChange: (commentId: string, text: string) => void;
+  onReply: (nodeId: string, commentId: string, text: string) => void;
+  /** The version of the design on show; null is the original. */
+  viewing: string | null;
+  onView: (nodeId: string, variantId: string | null) => void;
+  onKeep: (nodeId: string, variantId: string | null) => void;
   /** Where on screen a slip may go. */
   slipView: SlipView;
   onSelect: (id: string, e: React.MouseEvent) => void;
@@ -67,7 +96,7 @@ interface SketchNodeProps {
   onResizeStart: (id: string, handle: string, e: React.PointerEvent) => void;
   /** An element was clicked with a tool on. */
   onPick: (id: string, info: SelectedElementInfo | null) => void;
-  onAddComment: (id: string, text: string, element: SelectedElementInfo | null) => void;
+  onAddComment: (id: string, text: string, element: SelectedElementInfo | null, variantId: string | null) => void;
   onDetach: () => void;
   /** Close whatever slip is open on this sketch. */
   onCloseSlip: () => void;
@@ -80,12 +109,19 @@ interface SketchNodeProps {
   /** Enter or Space on the focused frame. */
   onKeyboardSelect: (id: string) => void;
   /** The style panel rewrote the sketch's code. */
-  onStyleCode: (id: string, code: string) => void;
+  onStyleCode: (id: string, code: string, variantId: string | null) => void;
   onResize: (id: string, size: { width?: number; height?: number }) => void;
   onPinClick: (nodeId: string, commentId: string) => void;
   onDeleteComment: (nodeId: string, commentId: string) => void;
   onResolveComment: (nodeId: string, commentId: string) => void;
   onCopyComment: (node: ComponentNode, commentId: string) => Promise<boolean>;
+  /** What is done in this card's page is being recorded as a flow. */
+  recording?: boolean;
+  /** Starts recording one. Absent where nothing can be recorded now. */
+  onRecord?: (id: string) => void;
+  onRecorded?: (event: RecordedEvent) => void;
+  /** Filled while recording: takes the picture of the last screen. */
+  shotRef?: React.MutableRefObject<(() => Promise<Shot | null>) | null>;
   /** Set for a few seconds after the agent changed this sketch, e.g. "Updated by agent". */
   agentBadge?: string | null;
   /** Whether the server has a TYPESAFE_API_KEY (Jev). */
@@ -139,6 +175,12 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   draft,
   onDraftChange,
   activeComment = null,
+  replyDraft,
+  onReplyDraftChange,
+  onReply,
+  viewing,
+  onView,
+  onKeep,
   slipView,
   onSelect,
   onDelete,
@@ -160,16 +202,23 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   onDeleteComment,
   onResolveComment,
   onCopyComment,
+  recording = false,
+  onRecord,
+  onRecorded,
+  shotRef,
   agentBadge = null,
   jevAvailable = false,
   onClassify,
   onLint,
 }) => {
-  const isBuilt = node.status === 'built';
+  const drawn = useMemo(() => drawnNode(node, viewing), [node, viewing]);
+  const variantId = drawn === node ? null : viewing;
+  const isBuilt = drawn.status === 'built';
   const classification = node.classification;
   const overlaps = classification?.overlaps || [];
   // Resolved comments are history: no pins, not counted. Numbers match the list's.
   const comments = useMemo(() => openComments(node.comments), [node.comments]);
+  const shown = useMemo(() => comments.filter((c) => versionOf(node, c) === variantId), [comments, node, variantId]);
   const [bridged, setBridged] = useState(false);
   // A live card can pick elements, pin comments and take screenshots once its
   // page has loaded klose-bridge.js; until then it is a plain frame.
@@ -180,13 +229,13 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   // the sandboxed `code`, the placeholder.
   const [harness, setHarness] = useState<HarnessInfo | null>(null);
   const [showSketch, setShowSketch] = useState(false);
-  const hasCode = !!node.code;
+  const hasCode = !!drawn.code;
   // In a Next.js repo each version of a sketch is checked before it gets a page
   // (server/nextApp.js), so new code is a new question.
-  const checkedCode = harness?.config?.framework === 'next' && node.status !== 'built' ? node.code : undefined;
+  const checkedCode = harness?.config?.framework === 'next' && drawn.status !== 'built' ? drawn.code : undefined;
   const askedAbout = useRef(checkedCode);
   useEffect(() => {
-    if (node.url || (node.status !== 'built' && !hasCode)) return;
+    if (drawn.url || (drawn.status !== 'built' && !hasCode)) return;
     const changed = askedAbout.current !== undefined && askedAbout.current !== checkedCode;
     askedAbout.current = checkedCode;
     let live = true;
@@ -200,8 +249,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         setHarness(info);
         // A sketch that is waiting to be accepted, or a repo that keeps sketches
         // in the sandbox, will not turn up however often we ask.
-        const expected = node.status === 'built' || (info.sketches !== 'sandbox' && !info.pendingSketches?.includes(node.id));
-        const listed = !info.config || !expected || harnessAddress(info.config, node, info.registry);
+        const expected = drawn.status === 'built' || (info.sketches !== 'sandbox' && !info.pendingSketches?.includes(drawn.id));
+        const listed = !info.config || !expected || harnessAddress(info.config, drawn, info.registry);
         if (!listed && attempt < RETRY_DELAYS_MS.length) timer = window.setTimeout(() => load(attempt + 1), RETRY_DELAYS_MS[attempt]);
       });
     load(0);
@@ -209,35 +258,71 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       live = false;
       window.clearTimeout(timer);
     };
-  }, [node.id, node.status, node.url, node.builtFilePath, node.exportName, hasCode, checkedCode]);
-  const harnessUrl = !node.url && harness ? harnessAddress(harness.config, node, harness.registry) : null;
-  const frameUrl = node.url || (harnessUrl && !showSketch ? harnessUrl : null);
+  }, [drawn.id, drawn.status, drawn.url, drawn.builtFilePath, drawn.exportName, hasCode, checkedCode]);
+  const harnessUrl = !drawn.url && harness ? harnessAddress(harness.config, drawn, harness.registry) : null;
+  // A recorded screen shows its picture; live, the page is brought back to it by doing the same again.
+  const recorded = drawn.recorded;
+  const [live, setLive] = useState(false);
+  const usualUrl = recorded ? (live ? recorded.start : null) : drawn.url || (harnessUrl && !showSketch ? harnessUrl : null);
+  // While Klose runs the app itself, its pages come from there, with stand-ins.
+  const stage = useStage();
+  // A recording, and going back to a screen of one, both start from the stand-in data as it is written, so they have a world of their own.
+  const world = recorded ? node.id : recording ? recordingWorld(node.id) : undefined;
+  const stageUrl = usualUrl && stage.phase === 'ready' ? stageAddress(usualUrl, stage, { state: node.state, world }) : null;
+  const frameUrl = recorded ? stageUrl : stageUrl || usualUrl;
+  const [reloads, setReloads] = useState(0);
+  const waking = !!recorded && live && !stageUrl;
+  const handleLive = (value: boolean) => {
+    if (!value) return setLive(false);
+    if (stage.phase !== 'ready') {
+      setLive(true);
+      if (stage.phase !== 'starting') void startStage();
+      return;
+    }
+    resetStage(node.id)
+      .catch(() => {})
+      .finally(() => {
+        setLive(true);
+        setReloads((n) => n + 1);
+      });
+  };
+  const app = useMemo(
+    () => (usualUrl && stage.available ? { phase: stage.phase, onStage: !!stageUrl, log: stage.log, onStart: () => void startStage() } : undefined),
+    [usualUrl, stage.available, stage.phase, stage.log, stageUrl]
+  );
   // Code that imports the repo's own modules can't run in the sandbox at all:
   // say so there, instead of showing the sandbox's "unsupported import" error.
-  const needs = useMemo(() => repoImports(node.code), [node.code]);
-  const pending = !isBuilt && !!harness?.pendingSketches?.includes(node.id);
+  const needs = useMemo(() => repoImports(drawn.code), [drawn.code]);
+  const pending = !isBuilt && !!harness?.pendingSketches?.includes(drawn.id);
   const [accepting, setAccepting] = useState(false);
   const handleAccept = () => {
     setAccepting(true);
-    acceptSketch(node.id)
+    acceptSketch(drawn.id)
       .then(setHarness, () => {})
       .finally(() => setAccepting(false));
   };
   const realOnly = needs.length ? (
     <RealOnlyNotice
       imports={needs}
-      snapshot={node.snapshot}
+      snapshot={drawn.snapshot}
       pending={pending}
       accepting={accepting}
       onAccept={handleAccept}
-      problem={harness?.blockedCards?.[node.id]}
+      problem={harness?.blockedCards?.[drawn.id]}
       devServer={HARNESS_AVAILABLE() ? harness?.config?.devServer : undefined}
       nextToRepo={HARNESS_AVAILABLE()}
     />
   ) : null;
-  const hasPreview = (!!node.code && (!realOnly || !!frameUrl)) || (!!frameUrl && bridged);
+  const hasPreview = (!recorded && !!drawn.code && (!realOnly || !!frameUrl)) || (!!frameUrl && bridged);
 
-  const previewRef = useRef<PreviewHandle>(null);
+  const previewRef = useRef<LiveHandle>(null);
+  useEffect(() => {
+    if (!recording || !shotRef) return;
+    shotRef.current = async () => previewRef.current?.shot() ?? null;
+    return () => {
+      shotRef.current = null;
+    };
+  }, [recording, shotRef]);
   const fallbackRef = useRef<PreviewHandle>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const contentSizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -261,7 +346,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   }, []);
 
   // Restyling an element by hand (StylePanel).
-  const styling = tool === 'style' && canStyleSketch(node);
+  const styling = tool === 'style' && canStyleSketch(drawn);
   const [stylePick, setStylePick] = useState<{ targets: StyleTarget[]; index: number } | null>(null);
   const styledElement = styling && isSelected && stylePick ? stylePick.targets[stylePick.index] : null;
   const dropStylePick = useCallback(() => setStylePick(null), []);
@@ -269,7 +354,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     if (tool) setShowCode(false);
     if (!styling || !isSelected) setStylePick(null);
   }, [tool, styling, isSelected]);
-  const canPick = hasPreview && (!frameUrl || bridged || (!!node.code && !realOnly));
+  const canPick = hasPreview && (!frameUrl || bridged || (!!drawn.code && !realOnly));
   const isPicking = (tool === 'comment' || styling) && canPick;
   // What was clicked for a comment can be handed to Style, and the other way round.
   const lastTargets = useRef<StyleTarget[]>([]);
@@ -281,7 +366,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       onPick(node.id, null);
     }
   };
-  const interactive = (isSelected || isPicking) && !isGesturing;
+  const interactive = (isSelected || isPicking || recording) && !isGesturing;
 
   const handleContentSize = useCallback((size: { width: number; height: number }) => {
     contentSizeRef.current = size;
@@ -290,13 +375,13 @@ const SketchNode: React.FC<SketchNodeProps> = ({
 
   // Asks the sandbox where the commented and picked elements are.
   const pinTargets = useMemo(() => {
-    const targets = comments
+    const targets = shown
       .filter((c) => c.element)
       .map((c) => ({ id: c.id, element: c.element as SelectedElementInfo }));
     if (draftElement) targets.push({ id: pickId('comment', draftElement), element: draftElement });
     if (styledElement) targets.push({ id: pickId('style', styledElement), element: styledElement });
     return targets;
-  }, [comments, draftElement, styledElement]);
+  }, [shown, draftElement, styledElement]);
 
   // When a bridged page has loaded, keep the fallback image current so the card
   // still shows something real once the dev server is stopped. Once per load,
@@ -308,7 +393,13 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   snapshotRef.current = node.snapshot;
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
+  const variantRef = useRef(variantId);
+  variantRef.current = variantId;
+  const keepsPicture = useRef(false);
+  keepsPicture.current = !!recorded || recording;
   const handleBridgeReady = useCallback(() => {
+    // The card's picture is of the original.
+    if (variantRef.current || keepsPicture.current) return;
     const id = nodeIdRef.current;
     const now = Date.now();
     if (now - (lastSnapshotAt.get(id) ?? 0) < SNAPSHOT_MIN_INTERVAL_MS) return;
@@ -316,7 +407,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     window.setTimeout(async () => {
       try {
         const dataUrl = await previewRef.current?.capture({ scale: 1 });
-        if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > MAX_SNAPSHOT_CHARS) return;
+        if (variantRef.current || keepsPicture.current || !dataUrl || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > MAX_SNAPSHOT_CHARS) return;
         if (dataUrl === snapshotRef.current) return;
         onUpdateRef.current(id, { snapshot: dataUrl });
       } catch {
@@ -355,12 +446,12 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   const hitSize = RESIZE_HANDLE_HIT_SIZE / zoom;
   // Zoomed far out, full-size controls would bury the sketch they belong to.
   const roomForControls = Math.min(node.width, node.height) * zoom >= 120;
-  const showPins = hasPreview && !showCode && !isResizing;
+  const showPins = hasPreview && !showCode && !isResizing && !recording;
   const previewArea = { width: node.width, height: node.height - headerHeight };
 
   // One slip at a time: what is being styled, read or written about.
   const slip: 'style' | 'thread' | 'compose' | null =
-    !isSelected || isGesturing ? null : styling && node.code ? 'style' : activeComment ? 'thread' : composing ? 'compose' : null;
+    !isSelected || isGesturing ? null : styling && drawn.code ? 'style' : activeComment ? 'thread' : composing ? 'compose' : null;
   const slipElement = slip === 'style' ? styledElement : slip === 'thread' ? activeComment!.element : slip === 'compose' ? draftElement : null;
   const slipPinId = !slipElement ? null : slip === 'thread' ? activeComment!.id : pickId(slip === 'style' ? 'style' : 'comment', slipElement);
   const slipPosition = slipPinId && showPins ? pinPositions.find((p) => p.id === slipPinId) : undefined;
@@ -375,7 +466,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
   })();
   // Comments whose element isn't there any more, or can't be seen now, still need a place.
-  const onEdge = comments.filter((c) => !c.element || !showPins || pinPositions.some((p) => p.id === c.id && !p.found));
+  const onEdge = shown.filter((c) => !c.element || !showPins || pinPositions.some((p) => p.id === c.id && !p.found));
   const edgePlaces = onEdge.map((_, i) => edgePin(i, node.width * zoom));
   const slipPin = slip === 'thread' && !pointed ? edgePlaces[onEdge.indexOf(activeComment!)] : undefined;
   /** The comment being written or read is about all of it, so the sketch's own edge is what turns red. */
@@ -405,7 +496,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         wholePointed ? 'outline-app-point-line' : isSelected || agentBadge ? 'outline-app-primary' : 'outline-app-frame hover:outline-app-primary'
       }`}
       // The edge lies outside the frame, at one width whatever the zoom, so the preview gets the whole frame.
-      style={{ left: node.x, top: node.y, width: node.width, height: node.height, '--edge': `${edge / zoom}px` } as React.CSSProperties}
+      style={{ left: node.x, top: node.y, width: node.width, height: node.height, '--edge': `${edge / zoom}px`, '--on-screen': Math.min(3, 1 / zoom) } as React.CSSProperties}
       onPointerDown={(e) => {
         e.stopPropagation();
         // Toolbar buttons, pins and the code panel handle their own pointers;
@@ -416,7 +507,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       onClick={(e) => onSelect(node.id, e)}
     >
       {/* While something is being pointed at, only that and its box are up. */}
-      {isSelected && !isGesturing && !slip && (
+      {isSelected && !isGesturing && !slip && !recording && (
         <SketchToolbar
           node={node}
           zoom={zoom}
@@ -428,8 +519,10 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             onTool(null);
             setShowCode((v) => !v);
           }}
-          canShowCode={!!node.code}
+          canShowCode={!!drawn.code}
           onScreenshot={handleScreenshot}
+          onReload={frameUrl && drawn.url ? () => (recorded ? handleLive(true) : setReloads((n) => n + 1)) : undefined}
+          onRecord={onRecord && bridged && frameUrl && node.url && !recorded && !variantId ? () => onRecord(node.id) : undefined}
           onDuplicate={() => onDuplicate(node.id)}
           onDelete={() => onDelete(node.id)}
           onUpdate={onUpdate}
@@ -438,7 +531,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           onLint={onLint ? () => onLint(node.id) : undefined}
         />
       )}
-      {isSelected && !isGesturing && !slip && roomForControls && (
+      {isSelected && !isGesturing && !slip && !recording && roomForControls && (
         <SketchSizePanel node={node} zoom={zoom} onResize={onResize} onFit={hasPreview ? handleFit : undefined} canFit={canFit} />
       )}
 
@@ -459,11 +552,11 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             <Suspense fallback={null}>
               <StylePanel
                 name={node.name || 'Untitled sketch'}
-                code={node.code!}
+                code={drawn.code!}
                 targets={stylePick?.targets ?? null}
                 index={stylePick?.index ?? 0}
                 onIndexChange={(index) => setStylePick((pick) => pick && { ...pick, index })}
-                onChange={(code) => onStyleCode(node.id, code)}
+                onChange={(code) => onStyleCode(node.id, code, variantId)}
                 onComment={(element) => {
                   onTool('comment');
                   onPick(node.id, element);
@@ -477,7 +570,11 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             <CommentThread
               comment={activeComment!}
               number={comments.indexOf(activeComment!) + 1}
-              onCopy={() => onCopyComment(node, activeComment!.id)}
+              version={activeComment!.variant ? variantLetter(node, versionOf(node, activeComment!)) : undefined}
+              draft={replyDraft}
+              onDraftChange={(text) => onReplyDraftChange(activeComment!.id, text)}
+              onReply={(text) => onReply(node.id, activeComment!.id, text)}
+              onCopy={isFeedback(activeComment!) ? () => onCopyComment(node, activeComment!.id) : undefined}
               onResolve={() => onResolveComment(node.id, activeComment!.id)}
               onDelete={() => onDeleteComment(node.id, activeComment!.id)}
               onClose={onCloseSlip}
@@ -485,20 +582,20 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           )}
           {slip === 'compose' && (
             <CommentComposer
-              sketchName={node.name || 'Untitled sketch'}
+              sketchName={drawn.name || 'Untitled sketch'}
               element={draftElement}
               canPoint={canPick}
-              pointHint={frameUrl && !bridged ? BRIDGE_HINT : undefined}
+              pointHint={recorded && !frameUrl ? RECORDED_HINT : frameUrl && !bridged && !stageUrl ? (stage.available ? STAGE_HINT : BRIDGE_HINT) : undefined}
               draft={draft}
               onDraftChange={(text) => onDraftChange(node.id, text)}
               onAdd={(text) => {
-                onAddComment(node.id, text, draftElement);
+                onAddComment(node.id, text, draftElement, variantId);
                 document.querySelector<HTMLElement>('[data-tool="comment"]')?.focus();
               }}
               onDetach={onDetach}
               onClose={slipClosed('[data-tool="comment"]')}
               onStyle={
-                canStyleSketch(node) && lastTargets.current.length
+                canStyleSketch(drawn) && lastTargets.current.length
                   ? () => {
                       setStylePick({ targets: lastTargets.current, index: 0 });
                       onTool('style');
@@ -520,7 +617,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           {agentBadge}
         </div>
       )}
-      <div ref={headerRef} className="flex h-10 flex-shrink-0 items-center gap-2.5 overflow-hidden border-b-[1.5px] border-app-border px-3.5">
+      <div ref={headerRef} className="flex-shrink-0">
+      <div className="flex h-10 flex-shrink-0 items-center gap-2.5 overflow-hidden border-b-[1.5px] border-app-border px-3.5">
         <span className="min-w-[30%] flex-shrink truncate font-bold leading-none text-app-primary" style={{ fontSize: nameSize, lineHeight: 1.3 }} title={node.name}>
           {node.name || 'Untitled sketch'}
         </span>
@@ -571,7 +669,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             </span>
           )}
         </span>
-        {harnessUrl && node.code && (
+        {harnessUrl && drawn.code && (
           <div role="group" aria-label={isBuilt ? 'Show the real component or the sketch' : 'Draw this sketch with your bundler or in the sandbox'} className="flex flex-shrink-0 overflow-hidden rounded-md border-[1.5px] border-app-border text-xs font-semibold">
             {[false, true].map((sketch) => (
               <button
@@ -597,7 +695,39 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             Run in my app
           </button>
         )}
+        {recorded && stage.available && (
+          <div role="group" aria-label="Show the picture of this screen or the screen itself" className="flex flex-shrink-0 overflow-hidden rounded-md border-[1.5px] border-app-border text-xs font-semibold">
+            {[false, true].map((value) => (
+              <button
+                key={String(value)}
+                type="button"
+                aria-pressed={live === value}
+                onClick={() => handleLive(value)}
+                title={value ? 'Open the page and do again what was recorded, up to this screen' : 'What was on screen when it was recorded'}
+                className={`min-h-6 px-2 ${live === value ? 'bg-app-primary text-app-surface-elevated' : 'text-app-secondary hover:bg-app-surface-soft hover:text-app-primary'}`}
+              >
+                {value ? 'Live' : 'Picture'}
+              </button>
+            ))}
+          </div>
+        )}
+        {stageUrl && !recorded && !recording && stage.states.length > 0 && (
+          <select
+            aria-label="State of the app"
+            title="The same app with different stand-ins (klose.stage/stage.json)"
+            value={stage.states.includes(node.state || '') ? node.state : ''}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => onUpdate(node.id, { state: e.target.value || undefined })}
+            className="min-h-6 max-w-32 flex-shrink-0 rounded-md border-[1.5px] border-app-border bg-app-surface-elevated px-1 text-xs font-semibold text-app-secondary"
+          >
+            <option value="">Usual state</option>
+            {stage.states.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        )}
         <FlowApproval node={node} onUpdate={onUpdate} />
+      </div>
+      {!!node.variants?.length && !recording && <VariantTabs node={node} viewing={variantId} onView={(id) => onView(node.id, id)} onKeep={(id) => onKeep(node.id, id)} zoom={zoom} />}
       </div>
       {frameUrl ? (
         // A live card: the page runs in its own frame. Element targeting, pins
@@ -605,19 +735,22 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         // comments attach to the whole card.
         <div className="relative flex-1 overflow-hidden rounded-b-[10px]" style={{ background: 'rgb(var(--app-surface))' }}>
           <LivePreview
+            // The stand-in data was put back, or the page was asked for again.
+            key={`${stageUrl ? stage.epoch : ''} ${reloads} ${variantId ?? ''} ${recording}`}
             ref={previewRef}
             url={frameUrl}
-            snapshot={node.snapshot}
+            app={app}
+            snapshot={drawn.snapshot}
             fallbackHandle={fallbackRef}
             fallback={
-              harnessUrl && node.code && realOnly ? (
+              harnessUrl && drawn.code && realOnly ? (
                 realOnly
-              ) : harnessUrl && node.code ? (
+              ) : harnessUrl && drawn.code ? (
                 // The sandboxed restatement, wired like the ordinary sketch preview below.
                 <Preview
                   ref={fallbackRef}
-                  code={node.code}
-                  exportName={node.exportName}
+                  code={drawn.code}
+                  exportName={drawn.exportName}
                   interactive={interactive}
                   isInspecting={isPicking}
                   onElementSelect={handleElementSelect}
@@ -636,12 +769,15 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             onPins={setPinPositions}
             onBridgeChange={setBridged}
             onBridgeReady={handleBridgeReady}
+            recording={recording}
+            onRecorded={onRecorded}
+            replay={recorded?.steps}
           />
-          {showCode && node.code && (
+          {showCode && drawn.code && (
             <CodeView
-              code={node.code}
-              exportName={node.exportName}
-              filePath={node.builtFilePath}
+              code={drawn.code}
+              exportName={drawn.exportName}
+              filePath={drawn.builtFilePath}
               onClose={() => setShowCode(false)}
             />
           )}
@@ -651,7 +787,20 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             </div>
           )}
         </div>
-      ) : node.code ? (
+      ) : recorded ? (
+        <div className="relative flex-1 overflow-hidden rounded-b-[10px]" style={{ background: 'rgb(var(--app-surface))' }}>
+          {drawn.snapshot ? (
+            <img src={drawn.snapshot} alt={`${node.name}, as it was recorded`} draggable={false} className="block h-auto w-full" />
+          ) : (
+            <p className="p-4 text-[15px] text-app-secondary">This screen could not be photographed. {stage.available ? 'Press Live to open it.' : ''}</p>
+          )}
+          {waking && (
+            <p role="status" className="absolute inset-x-[1em] bottom-[1em] mx-auto w-fit max-w-full rounded-lg bg-app-primary px-[0.8em] py-[0.4em] text-[length:calc(15px*var(--on-screen,1))] font-medium text-app-surface-elevated">
+              {stage.phase === 'failed' ? "Your app didn't start. Open Pages in the bar below to see why." : 'Starting your app'}
+            </p>
+          )}
+        </div>
+      ) : drawn.code ? (
         <div
           className="relative flex-1 overflow-hidden rounded-b-[10px]"
           // Same surface the sandbox paints inside itself: while a resize is in
@@ -661,9 +810,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         >
           {realOnly || (
             <Preview
-              ref={previewRef}
-              code={node.code}
-              exportName={node.exportName}
+              ref={previewRef as React.Ref<PreviewHandle>}
+              code={drawn.code}
+              exportName={drawn.exportName}
               // An interactive iframe eats the pointer events a gesture depends on,
               // so the preview only takes them when the canvas is idle.
               interactive={interactive}
@@ -676,9 +825,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           )}
           {showCode && (
             <CodeView
-              code={node.code}
-              exportName={node.exportName}
-              filePath={node.builtFilePath}
+              code={drawn.code}
+              exportName={drawn.exportName}
+              filePath={drawn.builtFilePath}
               onClose={() => setShowCode(false)}
             />
           )}
@@ -723,14 +872,14 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           />
         </div>
       )}
-      <EdgePins
+      {!recording && <EdgePins
         comments={comments}
         onEdge={onEdge}
         frameWidth={node.width}
         zoom={zoom}
         activeCommentId={activeComment?.id ?? null}
         onPinClick={(commentId) => onPinClick(node.id, commentId)}
-      />
+      />}
 
       {/* Live size readout, so a resize can hit an exact number instead of being eyeballed. */}
       {isResizing && (
@@ -742,7 +891,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         </div>
       )}
 
-      {isSelected && !slip &&
+      {isSelected && !slip && !recording &&
         HANDLES.filter((h) => roomForControls || h.key === 'se').map((h) => (
           <div
             key={h.key}

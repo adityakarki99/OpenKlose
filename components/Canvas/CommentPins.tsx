@@ -1,16 +1,18 @@
 import React from 'react';
 import type { Comment, PinPosition } from '../../types';
-import { commentStatus } from '../../lib/feedback.js';
+import { commentStatus, isAgent } from '../../lib/feedback.js';
 import { PIN, edgePin, spreadPins } from '../../lib/pinLayout.js';
 
 const SHAPE = { width: PIN, height: PIN, borderRadius: `${PIN / 2}px ${PIN / 2}px ${PIN / 2}px 3px` };
 
-/** Red while it is the one being looked at; filled until the agent has been given it, then outlined. */
+/** Red while it is the one being looked at; filled until the agent has been given it, then outlined; yellow when the agent spoke last and it is the user's turn. */
 const pinColor = (comment: Comment, active: boolean) =>
   active
     ? 'border-app-point bg-app-point text-white'
     : commentStatus(comment) === 'new'
       ? 'border-app-primary bg-app-primary text-app-surface-elevated'
+      : commentStatus(comment) === 'agent'
+      ? 'border-app-on-action bg-app-action text-app-on-action'
       : 'border-app-primary bg-app-surface-elevated text-app-primary';
 /** On the canvas a pin can sit on any design, light or dark, so a filled one gets a rim in the opposite tone. */
 const pinRim = (comment: Comment, active: boolean) =>
@@ -38,7 +40,7 @@ const Pin: React.FC<{ comment: Comment; number: number; active: boolean; onClick
       e.stopPropagation();
       onClick();
     }}
-    aria-label={`Comment ${number}${comment.element ? '' : ' on the whole sketch'}: ${comment.text}`}
+    aria-label={`${isAgent(comment) ? 'Agent’s comment' : 'Comment'} ${number}${comment.element ? '' : ' on the whole sketch'}: ${comment.text}`}
     aria-pressed={active}
     className={`${PIN_CLASS} pointer-events-auto cursor-pointer transition-colors duration-150 hover:bg-app-point hover:text-white ${pinColor(comment, active)} ${pinRim(comment, active)}`}
     style={SHAPE}

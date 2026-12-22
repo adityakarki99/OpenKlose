@@ -483,6 +483,65 @@ same info, plus a `locator` (an nth-child path the canvas uses to place the comm
 `element`, `sentAt`, `resolvedAt` and `resolution` as they are if you ever rewrite a node's comments;
 you never need to write a `locator` yourself.
 
+## Answer on the canvas, and show versions there
+
+Talk about a design where it is, not only in chat:
+
+- **Pin what you changed.** After changing a sketch, `npx klose comment add <projectId> <nodeId>
+  "<what and why>" --on="<the element's text>"` puts a comment of yours on that element. One or two
+  that matter, not one per edit.
+- **Ask there.** A question about a comment goes under it: `npx klose comment reply <projectId>
+  <nodeId> <commentId> "<question>"`. Don't resolve a comment you only have a question about. The
+  user's answer comes back in `npx klose feedback`, with the conversation in `replies`.
+- **"Show me options", "try it another way"** means versions on the same card, not new cards:
+
+  ```
+  npx klose variant add <projectId> <nodeId> @/tmp/versions.json
+  ```
+
+  with a list of `{ "name", "note", "code" }`: two or three that differ in something real (what comes
+  first, how dense, what is left out), each `note` saying in a line what is different and why. The
+  original stays as tab A. This works on built cards and live pages too: then `code` is that component
+  or page as it would be, with the repo's real parts. A version of a whole page starts with a wrapper
+  of `min-h-screen w-full`, or it is drawn in the middle of its frame.
+- A comment with a `variant` is about that version: change it with `npx klose variant update`.
+- **When the user keeps one** of a sketch, it is the sketch; nothing for you to do. On a built card or
+  a live page they *choose* one for you to build: `npx klose feedback` lists it under `chosen` (and a
+  pasted block names it, with the command that prints its code). Build it into the real files, then run `npx klose variant built
+  <projectId> <nodeId>`.
+
+## The app's real pages, with stand-ins
+
+`npx klose stage up` runs the repo's own app for the canvas with its data, login and services
+answered by stand-ins, so the user can open its pages there, click through them and point at things,
+without a database or a login and without anything real being changed or sent. Vite and Next.js apps
+start by themselves.
+
+Use it when the user wants to work on a page of the app rather than on one component, and to see a
+flow through several pages.
+
+1. `npx klose stage up`, then `npx klose stage requests --refused`: what the pages asked for and
+   nobody answered. Open the pages concerned first, or have the user do it.
+2. Write what is missing into `klose.stage/stage.json` (`npx klose help stage` has the format). Read
+   the app's types and API code for the real shape of each answer; make the data believable and give
+   it a few records. Prefer `data` (a list that can be added to and changed) over fixed answers, so
+   that a flow through the app works. The login goes where the app keeps it: `localStorage`,
+   `cookies`, or a stand-in module for the auth package.
+3. Pictures, fonts and scripts from other sites don't load until their host is in `allow`. Add one that
+   only serves files, such as an image CDN; leave out analytics, chat widgets and payment scripts.
+4. Pages that read a database on the server need a stand-in for the module that does it: `modules`.
+5. `states` holds the same app with something different: nothing there yet, a failed request.
+6. Reload the card and look again until `--refused` is empty for the pages you are working on.
+
+Stand-ins are the only thing you write for this: never change the app so that it runs on the stage,
+and never put a real key, password or person's data into `klose.stage/`. The stage runs the repo's
+own code on the user's machine, as `npm run dev` does; it keeps the app's requests in, but a program
+on the same machine, such as a local database, can still be reached.
+
+Then "make this better", with a comment on something in a real page, means: find that element in the
+source, change it there if it is small and clear, or `variant add` two versions of the page when it is
+a matter of taste.
+
 ## Working through a shared canvas
 
 When the project is shared (`npx klose share`, see step 1), the user's canvas is the link, not a

@@ -3,13 +3,16 @@ import { mkdir, readFile, writeFile, unlink, readdir, rename, stat } from 'node:
 import path from 'node:path';
 import { badRequest, notFound } from './errors.js';
 import { autoSetupHarness, scheduleRegistrySync } from './harness.js';
-import { applySave } from './merge.js';
+import { applySave, same } from './merge.js';
 import { mergeShared } from './shareCore.js';
 import { noteForeignWrite, noteLocalWrite } from './sketchTrust.js';
+import { isFeedback, withReply } from './thread.js';
+import { MAX_VARIANTS, builtVariant, chosenVariant, isReal, keepVariant, newVariantId } from './variants.js';
 
 import {
   DEMO_NODE,
   DEMO_PROJECT_NAME,
+  chosenOf,
   feedbackOf,
   isValidId,
   liveNodeProblem,
@@ -253,8 +256,10 @@ export async function deleteProject(cwd, id) {
 
 export async function addNode(cwd, id, node) {
   assertLiveNode(node);
+  let before = [];
   const newNode = await withProject(cwd, id, async () => {
     const project = await readProjectFile(cwd, id);
+    before = [...(project.nodes || [])];
     const now = Date.now();
     const added = {
       id: randomUUID(),
@@ -269,31 +274,37 @@ export async function addNode(cwd, id, node) {
     await writeProjectFile(cwd, project);
     return added;
   });
-  await wroteLocally(cwd, [], [newNode]);
-  if (newNode.status === 'built' || newNode.code) await syncHarness(cwd, newNode.status === 'built');
+  await wroteLocally(cwd, before, [newNode]);
+  if (newNode.status === 'built' || newNode.code || newNode.variants) await syncHarness(cwd, newNode.status === 'built');
   return newNode;
 }
 
 export async function updateNode(cwd, id, nodeId, updates) {
   assertLiveNode(updates);
-  const { previous, updatedNode } = await withProject(cwd, id, async () => {
+  return editNode(cwd, id, nodeId, (n) => ({ ...n, ...updates }));
+}
+
+/**
+ * Changes one node in a single read-modify-write: `change(node)` returns what
+ * it becomes. Resolves to the node as saved.
+ */
+export async function editNode(cwd, id, nodeId, change) {
+  const { before, previous, updatedNode } = await withProject(cwd, id, async () => {
     const project = await readProjectFile(cwd, id);
-    let updatedNode = null;
-    let previous = null;
-    project.nodes = (project.nodes || []).map((n) => {
-      if (n.id !== nodeId) return n;
-      previous = n;
-      updatedNode = settleApproval(n, { ...n, ...updates });
-      return updatedNode;
-    });
-    if (!updatedNode) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
+    const before = project.nodes || [];
+    const previous = before.find((n) => n.id === nodeId);
+    if (!previous) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
+    const updatedNode = settleApproval(previous, change(previous));
+    assertLiveNode({ comments: updatedNode.comments, variants: updatedNode.variants });
+    project.nodes = project.nodes.map((n) => (n === previous ? updatedNode : n));
     project.updated_at = nextUpdatedAt(project.updated_at);
     await writeProjectFile(cwd, project);
-    return { previous, updatedNode };
+    return { before, previous, updatedNode };
   });
-  await wroteLocally(cwd, [previous], [updatedNode]);
+  await wroteLocally(cwd, before, [updatedNode]);
   // A sketch's file follows its code, its export and its turning built (or back).
-  const sketchChanged = previous.code !== updatedNode.code || previous.exportName !== updatedNode.exportName || previous.name !== updatedNode.name || previous.url !== updatedNode.url;
+  const sketchChanged =
+    previous.code !== updatedNode.code || previous.exportName !== updatedNode.exportName || previous.name !== updatedNode.name || previous.url !== updatedNode.url || !same(previous.variants, updatedNode.variants);
   if (previous.status === 'built' || updatedNode.status === 'built' || sketchChanged) await syncHarness(cwd, updatedNode.status === 'built');
   return updatedNode;
 }
@@ -305,6 +316,101 @@ export async function updateNode(cwd, id, nodeId, updates) {
 export async function listFeedback(cwd, { projectId, includeResolved = false } = {}) {
   const projects = projectId ? [await getProject(cwd, projectId)] : await listProjects(cwd);
   return feedbackOf(projects, { includeResolved });
+}
+
+/** The versions the user picked of real cards, for the agent to build. */
+export async function listChosen(cwd, { projectId } = {}) {
+  return chosenOf(projectId ? [await getProject(cwd, projectId)] : await listProjects(cwd));
+}
+
+/** A comment from the agent: on the whole card, one of its versions, or an element (`{ tagName, text, classes }`). */
+export async function addComment(cwd, id, nodeId, { text, element, variant, by = 'agent', now = Date.now() }) {
+  const comment = {
+    id: randomUUID().slice(0, 8),
+    text,
+    createdAt: now,
+    by,
+    ...(element ? { element: { tagName: '', text: '', classes: '', path: '', ...element } } : {}),
+    ...(variant ? { variant } : {}),
+  };
+  await editNode(cwd, id, nodeId, (n) => {
+    if (variant && !n.variants?.some((v) => v.id === variant)) throw notFound(`Variant ${variant} not found on node ${nodeId}`, 'VARIANT_NOT_FOUND');
+    return { ...n, comments: [...(n.comments || []), comment], updatedAt: now };
+  });
+  return comment;
+}
+
+/** Answers a comment, as the agent. */
+export async function replyToComment(cwd, id, nodeId, commentId, { text, by = 'agent', now = Date.now() }) {
+  const reply = { id: randomUUID().slice(0, 8), text, by, createdAt: now };
+  const node = await editNode(cwd, id, nodeId, (n) => {
+    if (!n.comments?.some((c) => c.id === commentId)) throw notFound(`Comment ${commentId} not found on node ${nodeId}`, 'COMMENT_NOT_FOUND');
+    return { ...n, comments: n.comments.map((c) => (c.id === commentId ? withReply(c, reply) : c)), updatedAt: now };
+  });
+  return node.comments.find((c) => c.id === commentId);
+}
+
+/** Puts versions of a card's design beside it. Resolves to the versions added. */
+export async function addVariants(cwd, id, nodeId, variants, { now = Date.now() } = {}) {
+  const added = variants.map((v, i) => ({
+    id: newVariantId(),
+    ...(v.name ? { name: v.name } : {}),
+    ...(v.note ? { note: v.note } : {}),
+    code: v.code,
+    ...(v.exportName ? { exportName: v.exportName } : {}),
+    by: v.by === 'user' ? 'user' : 'agent',
+    createdAt: now + i,
+  }));
+  await editNode(cwd, id, nodeId, (n) => {
+    if (!n.code && !isReal(n)) throw badRequest('This card has nothing drawn yet, so there is nothing to make versions of: give it `code` first', 'NOTHING_TO_VARY');
+    if ((n.variants?.length || 0) + added.length > MAX_VARIANTS) throw badRequest(`A card holds at most ${MAX_VARIANTS} variants (this one has ${n.variants?.length || 0})`, 'TOO_MANY_VARIANTS');
+    return { ...n, variants: [...(n.variants || []), ...added], updatedAt: now };
+  });
+  return added;
+}
+
+/** Rewrites one version (after a comment on it): `updates` may hold code, name, note and exportName. */
+export async function updateVariant(cwd, id, nodeId, variantId, updates, { now = Date.now() } = {}) {
+  const node = await editNode(cwd, id, nodeId, (n) => {
+    needVariant(n, variantId);
+    const fields = Object.fromEntries(['code', 'name', 'note', 'exportName'].filter((k) => updates[k] !== undefined).map((k) => [k, updates[k]]));
+    return { ...n, variants: n.variants.map((v) => (v.id === variantId ? { ...v, ...fields } : v)), updatedAt: now };
+  });
+  return node.variants.find((v) => v.id === variantId);
+}
+
+function needVariant(node, variantId) {
+  if (!node.variants?.some((v) => v.id === variantId)) throw notFound(`Variant ${variantId} not found on node ${node.id}`, 'VARIANT_NOT_FOUND');
+}
+
+export function removeVariants(cwd, id, nodeId, variantIds, { now = Date.now() } = {}) {
+  return editNode(cwd, id, nodeId, (n) => {
+    variantIds.forEach((v) => needVariant(n, v));
+    const left = n.variants.filter((v) => !variantIds.includes(v.id));
+    if (!left.length) return keepVariant(n, null, now);
+    const comments = n.comments?.map((c) => {
+      if (!c.variant || !variantIds.includes(c.variant)) return c;
+      const { variant: _variant, ...rest } = c;
+      return rest.resolvedAt ? rest : { ...rest, resolvedAt: now, resolution: 'That version was taken away.' };
+    });
+    return { ...n, variants: left, ...(comments ? { comments } : {}), updatedAt: now };
+  });
+}
+
+/** Keeps one version, or the original (`variantId` null). See server/variants.js. */
+export function chooseVariant(cwd, id, nodeId, variantId, { now = Date.now() } = {}) {
+  return editNode(cwd, id, nodeId, (n) => {
+    if (variantId !== null) needVariant(n, variantId);
+    return keepVariant(n, variantId, now);
+  });
+}
+
+/** The version the user picked is in the repo now. */
+export function markVariantBuilt(cwd, id, nodeId, { now = Date.now() } = {}) {
+  return editNode(cwd, id, nodeId, (n) => {
+    if (!chosenVariant(n)) throw badRequest('The user has not picked a version of this card yet, so there is none to mark as built', 'NOTHING_CHOSEN');
+    return builtVariant(n, now);
+  });
 }
 
 /**
@@ -326,7 +432,8 @@ export async function resolveComments(cwd, id, nodeId, commentIds = [], { note, 
     }
     const resolved = [];
     node.comments = comments.map((c) => {
-      if (c.resolvedAt || (wanted && !wanted.has(c.id))) return c;
+      // Without ids it answers the feedback; the agent's own unread notes stay up.
+      if (c.resolvedAt || (wanted ? !wanted.has(c.id) : !isFeedback(c))) return c;
       resolved.push(c.id);
       return { ...c, resolvedAt: now, ...(note ? { resolution: note } : {}) };
     });

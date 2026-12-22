@@ -15,12 +15,18 @@ import { installSkills } from '../server/skills.js';
 import { KLOSE_GITIGNORE, isValidId } from '../server/storeCore.js';
 import { flowStatus, isFlowNode, planNodes, planProblems } from '../server/flow.js';
 import { randomUUID } from 'node:crypto';
+import { withVariants } from '../server/variants.js';
 import { exportProject } from '../server/export.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, initHarness, loadHarnessConfig, pendingSketches, readAllProjects, syncRegistry, takeAutoSetupNotices, takeHarnessProblems } from '../server/harness.js';
 import { harnessSetting, sketchSetting, writeSettings } from '../server/settings.js';
 import * as share from '../server/share.js';
 import { DEFAULT_MAP_PROJECT, defaultDevServer, detectRouters, discoverRoutes, harnessPathOf, planMap } from '../server/routes.js';
 import { openOnline } from '../server/open.js';
+import { STAGE_FILE, routeParams } from '../server/stageCore.js';
+import { readFlowGraph } from '../server/flowGraph.js';
+import { checkFlow, matchRoute, pathBetween } from '../server/links.js';
+import { recordingsOf, stepsBetween, stepsText } from '../server/recording.js';
+import { StageError, initStage, loadStage, resetStage, runStage, stageInfo, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
 import {
   defaultHubOptions,
   findHub,
@@ -80,6 +86,10 @@ Canvas data
   project       List, create, read and edit projects and their sketches
   feedback      Read pending comments as JSON
   resolve       Mark comments as addressed, so the canvas shows them done
+  comment       Leave a comment of your own on a sketch or an element of it,
+                or answer one of the user's
+  variant       Put other versions of a design on the same card, as tabs the
+                user flips through and picks from
   flow          Lay a whole user flow out, every step and state, and build
                 only the frames the user approved
   share         Put a project at a link the user can open anywhere, for when
@@ -89,6 +99,9 @@ Canvas data
   harness       Render real built components on the canvas through your dev
                 server, and sketches with their real imports (on by default;
                 auto on|off, sketches real|sandbox, accept, init, sync)
+  stage         Run the real app for the canvas with stand-ins for its data,
+                login and services, so its pages can be used without touching
+                anything real (Vite, Next.js, or a command you give)
   lint          Audit real source files: literal colours, radii and shadows
                 where the repo has a token for them
   routes        List the app's routes (expo-router, Next.js, React Router)
@@ -103,6 +116,62 @@ Run "klose help <command>" for its options. Commands run from a subfolder act
 on the nearest parent with a .klose/ or .git.`;
 
 const COMMAND_HELP = {
+  stage: `Usage: klose stage up [--json]
+       klose stage status | down | reset [--json]
+       klose stage requests [--refused] [--json]
+       klose stage init
+
+Runs this repo's real app for the canvas, with everything it reaches for
+outside itself answered by stand-ins from ${STAGE_FILE}. Its pages can then
+be opened, clicked through and commented on without a database, a login or a
+real email going out. Vite and Next.js apps start by themselves; for anything
+else give "command".
+
+  up        Starts it in the background (and writes ${STAGE_FILE} the
+            first time), then says where it is. This runs the repo's own code,
+            as "npm run dev" does.
+  status    Whether it is running, and how many requests nothing answered.
+  requests  Every request so far and who answered it: a stand-in, the app
+            itself, a host in "allow", or nobody (refused). --refused lists
+            only the last: they are the stand-ins still to write. A link that
+            leaves the app, mail links included, is held back.
+  reset     Puts all stand-in data back to how the file has it, the login too.
+  down      Stops it.
+  init      Only writes the first ${STAGE_FILE}.
+
+${STAGE_FILE}, all optional but "port":
+  "requests": { "GET /api/me": { "body": { "name": "Ada" } },
+                "POST https://api.mail.com/send": { "status": 202 } }
+            An answer has status, body, headers, delay (ms). ":id" is one part
+            of a path, a last "*" the rest. A list of answers changes over
+            time: { "after": "POST /api/venues/:id/select", "body": … } counts
+            from when that request was made.
+  "data":     { "/api/events": [ { "id": "1", "name": "Launch" } ] }
+            A list that behaves like an API: GET it or one of it, POST adds,
+            PATCH and PUT change, DELETE removes. { "items": […], "key": "id",
+            "wrap": "events" } when the answer is { "events": […] }.
+  "answers":  "klose.stage/answers.mjs", for what lists can't imitate:
+            export default { "POST /api/events/:id/venues":
+              ({ params, body, query, data }) => ({ status: 201, body: … }) }
+            "data" holds the lists above, and keeps what you change in them.
+            Return nothing to let the entries above answer.
+  "localStorage", "sessionStorage", "cookies": what the browser starts with,
+            for an app that keeps its login there.
+  "env":      variables for the dev server, over the ones in .env files.
+  "modules":  { "@/lib/db": "klose.stage/db.ts" } swaps what the app imports
+            for a file you write: a package, an alias or a file in the repo.
+            Not with "command".
+  "allow":    hosts it may really reach. Google Fonts always may. Pictures,
+            scripts and frames from anywhere else don't load: list a host
+            that only serves pictures here, and leave analytics out.
+  "states":   { "empty": { "data": { "/api/events": [] } } } the same app with
+            something different. A card with that "state" shows it.
+  "command":  "npm run dev -- --port {port}"
+  "port":     where the stage itself is.
+
+The file is read again when it changes; a new "port" needs down, then up. The app can't connect to any other
+machine from Node; it still can to programs on this one, such as a local
+database, so give a page that writes to one a stand-in module.`,
   routes: `Usage: klose routes [--json]
 
 Lists the app's routes, read off its files (nothing is run): expo-router
@@ -116,13 +185,17 @@ their kind; only pages are mapped by "klose map". --json prints
   map: `Usage: klose map [--dev-server=URL] [--project=ID] [--param name=value ...] [--json]
 
 Puts every page of the app on the canvas: one live card per page route, in a
-project named "${DEFAULT_MAP_PROJECT}" (or --project), grouped by first path segment.
+project named "${DEFAULT_MAP_PROJECT}" (or --project). On an empty canvas they stand in the
+order one gets to them, read off the links in the code; select a page there to
+see where it leads.
 
   --dev-server=URL     Where the app is running. Defaults to devServer in
                        klose.config.json, else the router's usual port
                        (Expo 8081, Next.js 3000, Vite 5173). Localhost only.
+                       With a stage (klose stage), pages come from there.
   --param name=value   A value for a dynamic segment, e.g. --param id=42 for
-                       /users/[id]. Repeatable. A route whose params have no
+                       /users/[id]. Repeatable; with a stage, the stand-in
+                       data gives them. A route whose params have no
                        value gets a card without a frame, and a note saying
                        what it needs.
 
@@ -324,7 +397,13 @@ exact stylesheet the sandbox receives.`,
   feedback: `Usage: klose feedback [--project=<id>] [--all] [--triage [--force]]
 
 Prints open comments as structured JSON. Each has a status: "new" (the user
-hasn't copied it for an agent yet) or "sent". --all includes resolved ones.
+hasn't copied it for an agent yet), "sent", or "agent" (you answered last and
+it waits on the user). "replies" is the conversation under it. A comment you
+left yourself only shows once the user has answered it. --all includes the
+rest, and resolved ones.
+
+"chosen" lists versions of a real page or component the user picked for you to
+build (see "klose help variant").
 
 --triage first asks Jev (TypeSafe AI; needs TYPESAFE_API_KEY) what each open
 comment asks for — kind: copy, visual, layout, behaviour or scope — and how
@@ -336,13 +415,53 @@ quick ones first; raise the rethinks with the user before doing them.`,
   resolve: `Usage: klose resolve <projectId> <nodeId> [commentId...] [--note="what changed"]
 
 Marks comments on a sketch as addressed. With no comment ids, resolves every
-open comment on that sketch. The canvas shows them as resolved (the user can
+open comment on that sketch but your own the user hasn't answered. The canvas
+shows them as resolved (the user can
 reopen one), and they drop out of "klose feedback" and out of what the canvas
 copies for the agent. --note is shown to the user next to each comment.`,
+  comment: `Usage: klose comment add <projectId> <nodeId> "<text>" [--on="<its text>"] [--tag=<tag>] [--variant=<id>]
+       klose comment reply <projectId> <nodeId> <commentId> "<text>"
+
+Speaks to the user on the canvas, where the thing is. "add" pins a comment:
+say what you changed and why, or ask what you need to know. --on pins it to
+the element with that text (add --tag=button when several share it). The text
+isn't checked, so copy it from the design: one that isn't there leaves the
+comment on the whole sketch. Without --on the comment is about the whole sketch. --variant puts it on one
+version of the design (see "klose help variant").
+
+"reply" answers a comment without resolving it, for a question. The user can
+answer yours right there; their answer comes back in "klose feedback" with the
+whole conversation. Prints the comment as JSON.`,
+  variant: `Usage: klose variant add <projectId> <nodeId> <json|@file.json>
+       klose variant list <projectId> [<nodeId>]
+       klose variant update <projectId> <nodeId> <variantId> <json|@file.json>
+       klose variant remove <projectId> <nodeId> <variantId...>
+       klose variant keep <projectId> <nodeId> <variantId|original>
+       klose variant built <projectId> <nodeId>
+
+Versions of one design on the same card. The card keeps its original as tab A;
+each version is a tab beside it. The user flips through them, comments on any
+of them, and keeps one.
+
+  add       One version or a list: { "name": "Denser rows", "note": "What is
+            different and why", "code": "…", "exportName": "…" }. The code
+            follows the same rules as a sketch's. At most 8 on a card.
+  list      The versions waiting to be built because the user picked them, or
+            every version on one card (with their code).
+  update    Rewrites a version, after a comment on it.
+  keep      Only when the user told you which one: on the canvas they do this
+            themselves. On a sketch it becomes the sketch and the others go.
+            On a built card or a live page it is marked as chosen, for you to
+            build into the real files.
+  built     Say this once the chosen version is in the real files: the tabs go
+            and the card shows the real thing.`,
   flow: `Usage: klose flow create "<name>" <json|@plan.json> [--json]
        klose flow status <project> [--json]
        klose flow approve <project> <nodeId|step:state>... | --all [--json]
        klose flow unapprove <project> <nodeId|step:state>... | --all [--json]
+       klose flow links [<page> [<page>]] [--json]
+       klose flow check <project> [--json]
+       klose flow recorded [<project>] [--json]
 
 A flow is one project holding a frame for every step of a user flow and every
 state of each step. <project> is a project id or its exact name.
@@ -351,9 +470,10 @@ state of each step. <project> is a project id or its exact name.
              canvas: steps left to right, a step's states stacked under it.
              The plan:
                { "description": "…",
-                 "steps": [ { "name": "Enter email", "description": "…",
+                 "steps": [ { "name": "Enter email", "description": "…", "route": "/sign-up",
                               "states": [ { "state": "default", "code": "…" },
                                           { "state": "error", "notes": "…", "code": "…" } ] } ] }
+             A step's "route" is the page it is on: "klose flow check" uses it.
              A state may also carry name, description, width and height. Every
              problem with the plan is reported at once, and nothing is created
              until it is valid.
@@ -363,6 +483,14 @@ state of each step. <project> is a project id or its exact name.
              or open comments).
   approve    Records the user's approval from the terminal. They normally
   unapprove  approve on the canvas; use this only when they told you to.
+  links      How the app's pages lead to each other, read off its source: what
+             is pressed, on which page, in which file. With one page, what
+             leads there and from there; with two, the shortest way between.
+  check      Holds a flow against that: whether each step's page exists, and
+             whether something leads from each step to the next. Best effort:
+             an address put together at run time can't always be read.
+  recorded   Flows the user recorded on the canvas by using the app: every
+             screen, and what they did on it.
 
 Changing a frame's code clears its approval: an approval is of what was seen.`,
   share: `Usage: klose share <projectId> [--host=<url>] [--json]
@@ -578,7 +706,10 @@ async function writeKloseGitignore(targetRoot, ignoreProjects) {
   }
   const wanted = [...KLOSE_GITIGNORE, ...(ignoreProjects ? ['projects/'] : [])];
   const missing = wanted.filter((l) => !lines.includes(l));
-  if (missing.length) await writeFile(file, [...lines, ...missing].join('\n') + '\n', 'utf-8');
+  if (missing.length) {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, [...lines, ...missing].join('\n') + '\n', 'utf-8');
+  }
   return lines.includes('projects/') || ignoreProjects;
 }
 
@@ -1495,7 +1626,7 @@ async function cmdHarness(args) {
       const project = await findProject(ref);
       const projects = await readAllProjects(store, root);
       const waiting = new Set(await pendingSketches(root, projects, config));
-      const pending = (project.nodes || []).filter((n) => waiting.has(n.id));
+      const pending = withVariants(project.nodes).filter((n) => waiting.has(n.id));
       const all = hasFlag(rest, '--all');
       if (!nodeRef && !all) {
         if (json) return printJson({ pending: pending.map((n) => ({ id: n.id, name: n.name })) });
@@ -1584,7 +1715,15 @@ async function cmdMap(args) {
   if (!routes.some((r) => r.kind === 'page')) {
     fail(routers.length ? `no page routes found for ${routers.join(', ')}` : 'no router found: klose map reads expo-router, Next.js and React Router projects');
   }
-  const devServer = options.devServer || (await defaultDevServer(root, routers));
+  // An app set up with stand-ins is shown from there, and its parameters come from the stand-in data.
+  let stage = null;
+  try {
+    stage = options.devServer ? null : await loadStage(root);
+  } catch (err) {
+    process.stderr.write(`klose: ${STAGE_FILE} can't be used: ${err.message}\n`);
+  }
+  const devServer = options.devServer || (stage && (await stageInfo(root)).devServer) || (stage ? `http://localhost:${stage.port}` : await defaultDevServer(root, routers));
+  const graph = await readFlowGraph(root);
 
   let project;
   if (options.project) {
@@ -1595,7 +1734,7 @@ async function cmdMap(args) {
   }
   let plan;
   try {
-    plan = planMap({ routes, nodes: project?.nodes || [], devServer, params: options.params });
+    plan = planMap({ routes, nodes: project?.nodes || [], devServer, params: options.params, graph, ...(stage ? { paramsFor: (route) => routeParams(route, stage) } : {}) });
   } catch (err) {
     fail(err.message);
   }
@@ -1873,7 +2012,8 @@ async function cmdFeedback(args) {
   const feedback = await store.listFeedback(root, { projectId, includeResolved: hasFlag(args, '--all') });
   // JSON is the default: this command is primarily an agent integration
   // surface, and stable structured output is safer than parsing prose.
-  return printJson({ count: feedback.length, feedback });
+  const chosen = await store.listChosen(root, { projectId });
+  return printJson({ count: feedback.length, feedback, ...(chosen.length ? { chosen } : {}) });
 }
 
 async function cmdResolve(args) {
@@ -1883,6 +2023,66 @@ async function cmdResolve(args) {
   if (!projectId || !nodeId) fail(`resolve needs a project id and a node id\n\n${COMMAND_HELP.resolve}`);
   const result = await withShare(projectId, () => store.resolveComments(root, projectId, nodeId, commentIds, { note }));
   return printJson(result);
+}
+
+const flagValue = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
+
+async function cmdComment(args) {
+  const [sub, ...given] = args.filter((a) => a !== '--json'); // it always prints JSON
+  // `--on "Save"` as well as `--on="Save"`.
+  const rest = [];
+  for (let i = 0; i < given.length; i++) rest.push(/^--(on|tag|variant)$/.test(given[i]) && i + 1 < given.length ? `${given[i]}=${given[++i]}` : given[i]);
+  const [projectId, nodeId, ...words] = rest.filter((a) => !/^--(on|tag|variant)=/.test(a));
+  if (sub === 'add') {
+    const [text] = words;
+    if (!projectId || !nodeId || !text?.trim() || words.length > 1) fail(`comment add needs a project id, a node id and the text (in quotes)\n\n${COMMAND_HELP.comment}`);
+    const on = flagValue(rest, '--on')?.trim().replace(/\s+/g, ' ');
+    const tagName = flagValue(rest, '--tag')?.toLowerCase();
+    if (tagName && !on) fail('--tag goes with --on="<the element\'s text>"');
+    // A clicked element keeps the first 100 characters of its text (lib/elementInfo.js).
+    const element = on ? (tagName ? { text: on.slice(0, 100), tagName } : { text: on }) : undefined;
+    return printJson(await withShare(projectId, () => store.addComment(root, projectId, nodeId, { text: text.trim(), element, variant: flagValue(rest, '--variant') })));
+  }
+  if (sub === 'reply') {
+    const [commentId, text] = words;
+    if (!projectId || !nodeId || !commentId || !text?.trim() || words.length > 2) fail(`comment reply needs a project id, a node id, a comment id and the text (in quotes)\n\n${COMMAND_HELP.comment}`);
+    return printJson(await withShare(projectId, () => store.replyToComment(root, projectId, nodeId, commentId, { text: text.trim() })));
+  }
+  fail(`${sub ? `unknown comment subcommand "${sub}"` : 'missing comment subcommand'}\n\n${COMMAND_HELP.comment}`);
+}
+
+async function cmdVariant(args) {
+  const [sub, projectId, nodeId, ...rest] = args.filter((a) => a !== '--json');
+  const usage = () => fail(`${sub ? `klose variant ${sub} is missing something` : 'missing variant subcommand'}\n\n${COMMAND_HELP.variant}`);
+  if (!['add', 'list', 'update', 'remove', 'keep', 'built'].includes(sub)) fail(`${sub ? `unknown variant subcommand "${sub}"` : 'missing variant subcommand'}\n\n${COMMAND_HELP.variant}`);
+  if (!projectId || (sub !== 'list' && !nodeId)) usage();
+  if (sub === 'list') {
+    await syncShared(projectId);
+    if (!nodeId) return printJson({ chosen: await store.listChosen(root, { projectId }) });
+    const node = (await store.getProject(root, projectId)).nodes?.find((n) => n.id === nodeId);
+    if (!node) fail(`no sketch ${JSON.stringify(nodeId)} in that project`);
+    return printJson({ variants: node.variants || [] });
+  }
+  if (sub === 'add') {
+    if (!rest[0]) usage();
+    const given = await parseJsonArg(rest[0]);
+    const list = Array.isArray(given) ? given : [given];
+    if (!list.length || !list.every((v) => v && typeof v === 'object' && typeof v.code === 'string' && v.code.trim())) fail('every variant needs "code"');
+    return printJson(await withShare(projectId, () => store.addVariants(root, projectId, nodeId, list)));
+  }
+  if (sub === 'update') {
+    if (!rest[1]) usage();
+    const updates = await parseJsonArg(rest[1]);
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) fail('what to change must be a JSON object, e.g. {"name":"Quieter"}');
+    return printJson(await withShare(projectId, () => store.updateVariant(root, projectId, nodeId, rest[0], updates)));
+  }
+  if (sub === 'remove') {
+    if (!rest.length) usage();
+    return printJson(await withShare(projectId, () => store.removeVariants(root, projectId, nodeId, rest)));
+  }
+  if (sub === 'built') return printJson(await withShare(projectId, () => store.markVariantBuilt(root, projectId, nodeId)));
+  if (!rest[0]) usage();
+  return printJson(await withShare(projectId, () => store.chooseVariant(root, projectId, nodeId, rest[0] === 'original' ? null : rest[0])));
 }
 
 // ------------------------------------------------------------------ flow
@@ -1915,6 +2115,9 @@ function printFlowStatus(status) {
   else if (totals.ready) console.log(`\nBuild the ${totals.ready} ready frame${totals.ready === 1 ? '' : 's'}; leave the rest until the user approves them.`);
   else console.log('\nNothing is ready to build: waiting on the user to approve frames on the canvas, or on open comments.');
 }
+
+const linkLine = (l) => `${l.from} → ${l.to}  ${l.how === 'redirect' ? '(redirect)' : l.label ? JSON.stringify(l.label) : ''}  ${l.file}${l.line ? `:${l.line}` : ''}${l.menu ? '  (menu)' : ''}`;
+const unreadNote = (graph) => (graph.unread?.length ? ` The source of ${graph.unread.join(', ')} could not be read, so links from there are missing.` : '');
 
 async function cmdFlow(args) {
   const [sub, ...rest] = args;
@@ -1981,8 +2184,139 @@ async function cmdFlow(args) {
       for (const n of changed) console.log(`  step ${n.step} · ${n.state || 'default'}  ${n.name}`);
       return;
     }
+    case 'links': {
+      const graph = await readFlowGraph(root);
+      const [from, to] = positional.map((page) => {
+        const route = graph.routes.includes(page) ? page : matchRoute(page.startsWith('/') ? page : `/${page}`, graph.routes);
+        if (!route) fail(`the app has no page ${JSON.stringify(page)} (see "klose routes")`);
+        return route;
+      });
+      if (to) {
+        const way = pathBetween(graph, from, to);
+        if (json) return printJson({ from, to, way });
+        if (!way) return console.log(`Nothing in the code leads from ${from} to ${to}.${unreadNote(graph)}`);
+        if (!way.length) return console.log('That is the same page.');
+        return way.forEach((l) => console.log(linkLine(l)));
+      }
+      const links = from ? graph.links.filter((l) => l.from === from || l.to === from) : graph.links;
+      if (json) return printJson({ ...(from ? { page: from } : { routes: graph.routes }), links, unread: graph.unread });
+      if (!graph.routes.length) return console.log('No router found: klose flow links reads expo-router, Next.js and React Router projects.');
+      if (!links.length) console.log(from ? `Nothing in the code leads to ${from} or away from it.` : 'No links found between the pages.');
+      for (const l of links) console.log(linkLine(l));
+      const note = unreadNote(graph);
+      if (note) console.log(note.trim());
+      return;
+    }
+    case 'check': {
+      if (!positional[0]) fail('usage: klose flow check <project> [--json]');
+      const project = await findProject(positional[0]);
+      const { steps, moves } = checkFlow(project, await readFlowGraph(root));
+      if (!steps.length) fail(`"${project.name}" has no flow frames (none of its sketches has a step)`);
+      if (json) return printJson({ projectId: project.id, name: project.name, steps, moves });
+      const said = {
+        link: (m) => `press ${m.link.label ? JSON.stringify(m.link.label) : 'a link'} (${m.link.file}${m.link.line ? `:${m.link.line}` : ''})`,
+        same: () => 'the same page',
+        around: (m) => `only by way of ${m.way.slice(0, -1).map((l) => l.to).join(', ')}`,
+        none: () => 'NOTHING IN THE CODE LEADS THERE',
+        new: () => 'to be built',
+        unknown: () => "can't tell: give the step's frames a \"route\", or its page couldn't be read",
+      };
+      steps.forEach((s, i) => {
+        console.log(`  ${s.step}. ${s.name}  ${s.route ? `${s.route}${s.exists ? '' : '  (no such page yet)'}` : '(no route)'}`);
+        if (moves[i]) console.log(`       ↓ ${said[moves[i].found](moves[i])}`);
+      });
+      return;
+    }
+    case 'recorded': {
+      const projects = positional[0] ? [await findProject(positional[0])] : await store.listProjects(root);
+      const flows = projects.flatMap((project) =>
+        recordingsOf(project.nodes).map((flow) => ({
+          projectId: project.id,
+          name: flow.name,
+          screens: flow.frames.map((n, i) => ({ nodeId: n.id, name: n.name, route: n.route || null, url: n.url, did: stepsText(stepsBetween(flow.frames[i - 1], n)) })),
+        }))
+      );
+      if (json) return printJson(flows);
+      if (!flows.length) return console.log('No recorded flows. On the canvas, select a page of the app and press "Record a flow".');
+      for (const flow of flows) {
+        console.log(`${flow.name} (project ${flow.projectId})`);
+        flow.screens.forEach((s, i) => {
+          for (const did of s.did) console.log(`       ${did}`);
+          console.log(`  ${i + 1}. ${s.name}  ${s.route || s.url}  ${s.nodeId}`);
+        });
+      }
+      return;
+    }
     default:
       fail(`${sub ? `unknown flow subcommand "${sub}"` : 'missing flow subcommand'}\n\n${COMMAND_HELP.flow}`);
+  }
+}
+
+// ----------------------------------------------------------------- stage
+
+const WHO = { 'stand-in': 'stand-in', app: 'the app', allowed: 'really asked', refused: 'NO ANSWER', unanswered: 'NO ANSWER', held: 'held back' };
+
+function printStage(status) {
+  if (status.phase === 'stopped') return console.log('The stage is not running. Start it with: klose stage up');
+  if (status.phase === 'failed') {
+    console.log(`Your app didn't start. The end of its log (${path.relative(process.cwd(), stageLogFile(root))}):`);
+    for (const line of status.log || []) console.log(`  ${line}`);
+    return;
+  }
+  console.log(status.phase === 'ready' ? `Your app is on the stage at ${status.url}` : `Your app is starting at ${status.url}`);
+  if (status.states.length) console.log(`States: ${status.states.join(', ')} (http://s-${status.states[0]}.localhost:${status.port})`);
+  if (status.problem) console.log(`The last change to ${STAGE_FILE} was not taken in: ${status.problem}`);
+  if (status.refused) console.log(`${status.refused} request${status.refused === 1 ? '' : 's'} had no stand-in: klose stage requests --refused`);
+}
+
+async function cmdStage(args) {
+  const [sub, ...rest] = args;
+  const json = hasFlag(rest, '--json');
+  try {
+    switch (sub) {
+      case 'run':
+        return await runStage(root, { bridgeFile: path.join(packageRoot, 'web', 'dist', 'klose-bridge.js') });
+      case 'init': {
+        const { created } = await initStage(root);
+        return console.log(created ? `Wrote ${STAGE_FILE}.` : `${STAGE_FILE} is already here.`);
+      }
+      case 'up': {
+        await writeKloseGitignore(root, false);
+        const status = await startStage(root, { cli: __filename });
+        if (json) printJson(status);
+        else printStage(status);
+        if (status.phase === 'failed') process.exitCode = 1;
+        return;
+      }
+      case 'status': {
+        const status = await stageStatus(root);
+        if (json) printJson(status);
+        else printStage(status);
+        if (status.phase === 'stopped') process.exitCode = 1;
+        return;
+      }
+      case 'down': {
+        const was = await stopStage(root);
+        return json ? printJson({ stopped: was }) : console.log(was ? 'The stage is stopped.' : 'The stage was not running.');
+      }
+      case 'reset': {
+        const status = await resetStage(root);
+        return json ? printJson(status) : console.log('All stand-in data is back to how it started. Reload the cards to see it.');
+      }
+      case 'requests': {
+        const { requests } = await stageRequests(root);
+        const list = hasFlag(rest, '--refused') ? requests.filter((r) => r.by === 'refused' || r.by === 'unanswered') : requests;
+        if (json) return printJson({ requests: list });
+        if (!list.length) return console.log(hasFlag(rest, '--refused') ? 'Everything the app asked for has an answer.' : 'The app has not asked for anything yet.');
+        for (const r of list) console.log(`${WHO[r.by].padEnd(12)} ${String(r.status || '').padEnd(4)} ${r.method} ${r.url}${r.from === 'server' ? '  (from the server)' : ''}${r.count > 1 ? `  ×${r.count}` : ''}`);
+        return;
+      }
+      default:
+        fail(`${sub ? `unknown stage subcommand "${sub}"` : 'missing stage subcommand'}\n\n${COMMAND_HELP.stage}`);
+    }
+  } catch (err) {
+    if (err instanceof StageError) fail(err.message);
+    throw err;
   }
 }
 
@@ -2024,8 +2358,11 @@ const COMMANDS = {
   map: cmdMap,
   feedback: cmdFeedback,
   resolve: cmdResolve,
+  comment: cmdComment,
+  variant: cmdVariant,
   flow: cmdFlow,
   share: cmdShare,
+  stage: cmdStage,
 };
 
 async function main() {

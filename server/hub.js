@@ -7,6 +7,7 @@ import { displayUrl, probe } from './instance.js';
 import { resolveRoot } from './root.js';
 import { claudeHome, readLiveSessions, readRecentCwds } from './sessions.js';
 import { listProjects } from './store.js';
+import { isFeedback } from './thread.js';
 
 /**
  * The hub: one Klose server for every repo on the machine, instead of one per
@@ -175,7 +176,7 @@ async function describe(root, { sessions, lastActive }) {
     hasKlose: existsSync(path.join(root, '.klose', 'projects')),
     files: projects.length,
     sketches: nodes.length,
-    comments: nodes.reduce((sum, n) => sum + (n.comments?.length || 0), 0),
+    comments: nodes.reduce((sum, n) => sum + (n.comments || []).filter((c) => !c.resolvedAt && isFeedback(c)).length, 0),
   };
 }
 

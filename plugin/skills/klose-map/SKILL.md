@@ -21,9 +21,11 @@ npx klose status
 If it isn't running, `npx klose serve`. If the `klose` package can't be found, install it once
 (`npm install -D github:adityakarki99/OpenKlose` in the repo; the `/klose` skill has the machine-wide way).
 
-The route cards frame the app's own dev server, so that has to be running too (`npx expo start
---web`, `next dev`, `vite`). Ask the user to start it if it isn't; without it the cards are empty
-frames.
+The route cards show the app itself. For a Vite or Next.js app, `npx klose stage up` runs it with
+stand-ins for its data, login and services (the `/klose` skill, "The app's real pages", says how to
+fill those in); the map then takes the pages from there, with the values for `/users/[id]` out of the
+stand-in data. For anything else the app's own dev server has to be running (`npx expo start --web`):
+ask the user to start it if it isn't. Without either, the cards are empty frames.
 
 ## 2. Map the routes
 
@@ -45,7 +47,9 @@ npx klose map --json
 ```
 
 That creates (or updates) the project `App map` with one card per page route. It is safe to run
-again: it only adds routes that have no card yet, and it never moves or rewrites a card.
+again: it only adds routes that have no card yet, and it never moves or rewrites a card. On an empty
+canvas the pages stand in the order one gets to them; selecting one shows where it leads. `npx klose
+flow links` prints the same as text.
 
 - **Dynamic routes** (`/users/[id]`) come back under `needParams`. Find a real value (a seed file,
   a fixture, a link in the code) or ask the user, then run it again with
@@ -81,7 +85,11 @@ to the right of or below its route card, same size, so a route and its states re
 
 Render it the most real way available, and say which you used in `notes`:
 
-1. **The real component, through the harness**, when the state is reachable through props. The
+1. **The real page on the stage**, when the state comes from the data or the login. Add it under
+   `states` in `klose.stage/stage.json` (`"empty": { "data": { "/api/orders": [] } }`) and give the
+   card the route card's `url` and that name as its `state`; it is then drawn in that state.
+
+2. **The real component, through the harness**, when the state is reachable through props. The
    repo needs a harness (`klose.config.json`; see the `/klose` skill). Mark the card built with the
    component's file and export, and give it the `props` that produce the state:
 
@@ -89,11 +97,10 @@ Render it the most real way available, and say which you used in `notes`:
    npx klose project add-node <projectId> '{"name":"/orders - empty","route":"/orders","state":"empty","status":"built","builtFilePath":"src/screens/Orders.tsx","exportName":"OrdersList","props":{"orders":[]},"notes":"Real component via the harness, props {orders: []}."}'
    ```
 
-2. **A live URL**, when the state has an address of its own (a query string, a step in the path):
+3. **A live URL**, when the state has an address of its own (a query string, a step in the path):
    `"url":"http://localhost:3000/orders?status=none"`.
 
-3. **A sketch**, when the state lives behind a network call, a session or a timer and neither of
-   the above reaches it. Write `code` as in the `/klose` skill. When `npx klose harness sketches`
+4. **A sketch**, when nothing above reaches the state. Write `code` as in the `/klose` skill. When `npx klose harness sketches`
    says sketches are drawn by your bundler, import the route's real pieces (its loading skeleton,
    its empty state, its error component) and render them directly, so the card is the real thing in
    that state; otherwise write a self-contained restatement in the repo's real tokens and class
@@ -106,7 +113,7 @@ Render it the most real way available, and say which you used in `notes`:
 
    with `{"name":"/orders - error","route":"/orders","state":"error","code":"…","notes":"Restatement of src/screens/Orders.tsx:48-71 (the query's error branch); not reachable through props."}`.
 
-Never fake a state by editing the app, mocking its network or changing its data.
+Never fake a state by editing the app or changing its real data. Stand-ins go in `klose.stage/` only.
 
 ## 5. Summarise
 
@@ -114,7 +121,7 @@ Give the user the canvas URL and:
 
 - routes mapped, and any that still need params;
 - states found, per route;
-- how each was rendered: real (harness), live URL, or restatement;
+- how each was rendered: real page on the stage, real component (harness), live URL, or restatement;
 - **states you could not render, and why** (needs a signed-in session, needs a server error, no
   harness in this repo);
 - **states a route should have and doesn't** (a list with no empty state, a fetch with no error

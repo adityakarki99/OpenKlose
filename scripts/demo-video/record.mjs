@@ -19,6 +19,7 @@ const context = await browser.newContext({
   viewport: { width: 1920, height: 1080 },
   deviceScaleFactor: 1,
   recordVideo: { dir: OUT, size: { width: 1920, height: 1080 } },
+  colorScheme: 'light',
   permissions: ['clipboard-read', 'clipboard-write'],
 });
 await context.addInitScript(folderShim(seedFiles(project())));
@@ -32,6 +33,9 @@ page.on('pageerror', (e) => errors.push(e.message));
 const p = new Pointer(page);
 const wait = (ms) => page.waitForTimeout(ms);
 
+// SNAPS=<dir> also saves a still at the end of each scene, to check the framing.
+const snap = async (name) => { if (process.env.SNAPS) await page.screenshot({ path: path.join(process.env.SNAPS, `${name}.png`) }); };
+
 /** Starts a scene: records when, and gives `until(sec)` to pace actions against its narration. */
 function scene(key, pad = 600) {
   const start = Date.now();
@@ -39,7 +43,7 @@ function scene(key, pad = 600) {
   console.log(`scene ${key} at ${((start - t0) / 1000).toFixed(2)}s`);
   const until = async (sec) => { const left = start + sec * 1000 - Date.now(); if (left > 0) await wait(left); };
   const log = (what) => console.log(`  ${key} +${((Date.now() - start) / 1000).toFixed(2)}s ${what}`);
-  return { until, log, end: () => until(durations[key] + pad / 1000) };
+  return { until, log, end: async () => { await until(durations[key] + pad / 1000); await snap(key); } };
 }
 
 // ---------------------------------------------------------------- intro
@@ -50,11 +54,11 @@ await page.goto(`${origin}/pages/intro.html`);
 await page.goto(`${origin}/#/`);
 {
   const s = scene('door', 400);
-  p.x = 1180; p.y = 760; await p.show();
+  p.x = 1340; p.y = 820; await p.show();
   await s.until(1.6);
   await p.clickEl(page.getByTestId('choose-folder'), 900);
   await page.waitForURL(/#\/projects$/);
-  await p.moveTo(1000, 640, 700);
+  await p.moveTo(1240, 640, 700);
   await s.end();
 }
 
@@ -63,63 +67,63 @@ await page.goto(`${origin}/#/`);
   const s = scene('files', 300);
   const row = page.getByText('OnCue · Plan & Run', { exact: true }).first();
   await s.until(1.2);
-  await p.moveTo(760, 265, 700);
+  await p.moveToEl(row, 700, 160);
   await s.until(4.2);
   await p.clickEl(row, 300);
   await page.waitForURL(/#\/canvas\//);
-  await p.moveTo(590, 700, 600);
+  await p.moveTo(1240, 800, 600);
   await s.end();
 }
+
+// Sketches by id, and what is inside their live previews.
+const sketch = (id) => page.locator(`[data-node-id="${id}"]`);
+const inside = (id) => sketch(id).frameLocator('iframe');
+const lateButton = inside('run-sheet').getByRole('button', { name: 'Running late' });
 
 // ---------------------------------------------------------------- canvas
 {
   const s = scene('canvas', 300);
-  await page.getByText('Plan card · Venue', { exact: true }).first().waitFor();
+  await lateButton.waitFor();
   await s.until(2.0);
-  await p.moveTo(900, 680, 900);
-  await s.until(7.9); // "The steel blue primary"
-  await p.moveTo(300, 396, 700);
-  await s.until(9.6); // "Cue's gold"
-  await p.moveTo(440, 668, 700);
-  await s.until(11.0); // "the live green"
-  await p.moveTo(720, 200, 700);
+  await p.moveTo(1240, 640, 900);
+  await s.until(8.5); // "The steel blue primary"
+  await p.moveToEl(inside('venue-card').getByRole('button', { name: 'Open shortlist' }), 700);
+  await s.until(10.1); // "Cue's gold"
+  await p.moveToEl(inside('cue-suggests').getByRole('button', { name: 'Add' }).first(), 700);
+  await s.until(11.1); // "the live green"
+  await p.moveToEl(inside('run-sheet').getByText('RUNNING', { exact: true }), 700);
   await s.end();
 }
 
 // ---------------------------------------------------------------- the agent adds a sketch
 {
   const s = scene('agent', 500);
-  await p.moveTo(1180, 700, 800);
-  await s.until(2.4);
+  await p.moveTo(1240, 700, 800);
+  await s.until(4.2);
   await agentWrites(page, PROJECT_ID, `project.nodes.push(${JSON.stringify(agentNode())});`);
   await page.getByText('Event brief · Cue’s reading', { exact: true }).first().waitFor({ timeout: 10000 });
-  await s.until(5.0);
-  await p.moveTo(1490, 300, 900);
-  await s.until(7.0);
-  await p.moveTo(1400, 330, 500);
+  await s.until(6.6);
+  await p.moveToEl(inside('brief-marks').getByText('14 Nov'), 900);
   await s.end();
 }
 
-// ---------------------------------------------------------------- an element-scoped comment
+// ---------------------------------------------------------------- a comment beside the element it is about
 {
   const s = scene('comment', 400);
-  const title = page.getByText('Run sheet · Now & next', { exact: true }).first();
-  await s.until(1.6);
-  const titleBox = await p.clickEl(title, 700); // select the sketch
-  await s.until(3.4);
-  await p.clickEl(page.locator('[data-tool="comment"]'), 600);
-  await s.until(4.8);
-  // The "Running late" button inside the live preview, relative to the sketch's title.
-  await p.click(titleBox.x + 322, titleBox.y + 71, 800);
-  await s.until(6.6);
-  await p.clickEl(page.getByLabel(/^Comment on Run sheet · Now & next/), 500);
-  for (const chunk of ['Put the delay on this button: ', '“10 min late”, in the warning tone.']) { await page.keyboard.insertText(chunk); await wait(150); }
-  await s.until(10.2);
+  await s.until(1.8);
+  await p.clickEl(page.locator('[data-tool="comment"]'), 800);
+  await s.until(3.6);
+  await p.clickEl(lateButton, 900);
+  await page.getByRole('textbox', { name: /^Comment on Run sheet · Now & next/ }).waitFor();
+  await s.until(8.8);
+  await page.keyboard.type('Put the delay on this button: “10 min late”, in the warning tone.', { delay: 28 });
+  await s.until(11.0);
   await p.clickEl(page.getByRole('button', { name: 'Add comment', exact: true }), 500);
-  await s.until(11.8);
-  await p.clickEl(page.getByRole('button', { name: /^Copy 1 new for agent/ }), 700);
-  await s.until(14.4);
-  await p.moveTo(1500, 760, 600);
+  await s.until(12.2);
+  await p.clickEl(page.getByRole('button', { name: /for agent/ }).last(), 800);
+  await s.until(14.8);
+  await page.keyboard.press('Escape'); // done pointing
+  await p.moveTo(1240, 760, 600);
   await s.end();
 }
 
@@ -138,12 +142,12 @@ await page.goto(`${origin}/#/`);
     const v = project.nodes.find((x) => x.id === 'venue-card');
     v.status = 'built'; v.builtFilePath = 'components/cards/VenueCard.tsx'; v.updatedAt = Date.now();
   `);
-  await s.until(2.6);
-  await p.moveTo(1000, 202, 700);
-  await s.until(6.0);
-  await p.moveTo(260, 141, 800);
-  await s.until(9.0);
-  await p.moveTo(330, 141, 700);
+  const changed = inside('run-sheet').getByRole('button', { name: '10 min late' });
+  await changed.waitFor({ timeout: 10000 });
+  await s.until(2.2);
+  await p.moveToEl(changed, 700, 0, 34);
+  await s.until(5.4);
+  await p.moveToEl(sketch('venue-card').getByText('VenueCard.tsx'), 800, 0, 12);
   await s.end();
 }
 

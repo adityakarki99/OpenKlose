@@ -41,7 +41,7 @@ def video_time(wall):
 # Captions: one cue per sentence, sharing the scene's narration time by character count.
 # The voice reads URLs and commands spelled out; the captions show them as written.
 CAPTION_FIXES = [
-    ('adityakarki99 dot github dot io slash OpenKlose', 'adityakarki99.github.io/OpenKlose'),
+    ('klose grid dot com slash canvas', 'klosegrid.com/canvas'),
     ('slash klose', '/klose'),
     ('dot klose', '.klose/'),
     ('No more, the button in the header, second one down.', 'No more "the button in the header, second one down".'),
@@ -84,9 +84,12 @@ raw_len = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entrie
 last = marks['marks'][-1]
 total = min(raw_len, last['video_at'] + durations[last['key']] + 1.4)
 srt = srt_path.replace(':', '\\:')
-style = "FontName=Inter,FontSize=8,PrimaryColour=&H00FFFFFF,OutlineColour=&H99000000,BackColour=&H99000000,BorderStyle=4,Outline=1,Shadow=0,MarginV=22,MarginL=80,MarginR=80,Bold=0"
-# The clock strip is painted over with the page's own background colour.
-vf = f"fps=30,drawbox=x=0:y=0:w=100:h=6:color=0x0b0f1a:t=fill,subtitles='{srt}':force_style='{style}',fade=t=in:st=0:d=0.6,fade=t=out:st={total - 0.8:.2f}:d=0.8,format=yuv420p"
+# Klose's toast: white on an ink box, above the canvas's action bar and its messages,
+# and right of the lower-left sketch.
+style = "FontName=Gabarito,FontSize=9.5,PrimaryColour=&H00FFFFFF,OutlineColour=&H002B2014,BackColour=&H002B2014,BorderStyle=3,Outline=2.4,Shadow=0,MarginV=38,MarginL=130,MarginR=10,Bold=0"
+# The clock strip is painted over with the page beside it, which is a flat colour in every scene.
+HIDE_CLOCK = 'split[page][patch];[patch]crop=100:6:104:0[flat];[page][flat]overlay=0:0'
+vf = f"fps=30,{HIDE_CLOCK},subtitles='{srt}':force_style='{style}',fade=t=in:st=0:d=0.6,fade=t=out:st={total - 0.8:.2f}:d=0.8,format=yuv420p"
 subprocess.run(['ffmpeg', '-y', '-v', 'error', *inputs, '-filter_complex', ';'.join(delays + [mix]), '-map', '0:v', '-map', '[aout]',
                 '-vf', vf, '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
                 '-t', f"{total:.2f}", final], check=True)
@@ -94,5 +97,5 @@ subprocess.run(['ffmpeg', '-y', '-v', 'error', *inputs, '-filter_complex', ';'.j
 # A poster frame from the canvas scene, for READMEs and link previews.
 canvas_at = next(m['video_at'] for m in marks['marks'] if m['key'] == 'canvas') + 2.5
 poster = os.path.splitext(final)[0] + '.png'
-subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', f"{canvas_at:.2f}", '-i', raw, '-vf', 'drawbox=x=0:y=0:w=100:h=6:color=0x0b0f1a:t=fill', '-frames:v', '1', poster], check=True)
+subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', f"{canvas_at:.2f}", '-i', raw, '-vf', HIDE_CLOCK, '-frames:v', '1', poster], check=True)
 print('wrote', final, 'and', poster)

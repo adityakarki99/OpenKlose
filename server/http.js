@@ -23,6 +23,7 @@ import { addRepoFolder, finishSetup, installGlobalSkills, resetSetup, setupState
 import { classifyProject, lintNode, triageProject } from './insights.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys, settlePages, syncRegistry } from './harness.js';
 import { StageError, loadStage, resetStage, stageInfo, stageRequests, startStage, stopStage } from './stage.js';
+import { readFlowGraph } from './flowGraph.js';
 import { routeParams, worldName } from './stageCore.js';
 import { withVariants } from './variants.js';
 import { defaultDevServer, detectRouters, discoverRoutes, fillRoute, harnessPathOf } from './routes.js';
@@ -199,6 +200,20 @@ function createRepoEvents(root) {
  * given; without a key, everything Jev-backed answers JEV_UNAVAILABLE and the
  * plain index keeps working.
  */
+
+const GRAPH_TTL_MS = 5000;
+const graphs = new Map(); // root -> { at, graph: Promise }
+
+/** The app's links, read again at most every few seconds: it goes through the whole source. */
+function flowGraph(root) {
+  const known = graphs.get(root);
+  if (known && Date.now() - known.at < GRAPH_TTL_MS) return known.graph;
+  const entry = { at: Date.now(), graph: readFlowGraph(root) };
+  entry.graph.catch(() => graphs.delete(root));
+  graphs.set(root, entry);
+  return entry.graph;
+}
+
 export function createKloseServer({ cwd = process.cwd(), publicDir, version = null, hub = null, jev = jevFromEnv() } = {}) {
   // Where cached classifications live: the hub's home, or ~/.klose for a single repo.
   const home = hub ? hub.home : kloseHome();
@@ -324,12 +339,19 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
         // Where a page is opened: the app's usual address if it has one (the canvas shows it from the stage while that runs).
         base: (await stageInfo(root)).devServer || (stage ? `http://localhost:${stage.port}` : null) || (await defaultDevServer(root, routers)),
         pages: routes
-          .filter((r) => r.kind === 'page')
+          // A catch-all without a name is where unknown addresses end up, not a page to look at.
+          .filter((r) => r.kind === 'page' && !r.path.endsWith('/[...splat]'))
           .map(({ path: route, file, params }) => {
             const values = routeParams(route, stage);
             return { route, file, params, values, pathname: fillRoute(route, values).pathname ?? null };
           }),
       });
+      return true;
+    }
+
+    // How the app's pages lead to each other, read off its source.
+    if (only('flow-graph') && req.method === 'GET') {
+      sendJson(res, 200, await flowGraph(root));
       return true;
     }
 

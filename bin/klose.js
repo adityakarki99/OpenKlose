@@ -21,8 +21,11 @@ import { harnessSetting, sketchSetting, writeSettings } from '../server/settings
 import * as share from '../server/share.js';
 import { DEFAULT_MAP_PROJECT, defaultDevServer, detectRouters, discoverRoutes, harnessPathOf, planMap } from '../server/routes.js';
 import { openOnline } from '../server/open.js';
-import { STAGE_FILE } from '../server/stageCore.js';
-import { StageError, initStage, resetStage, runStage, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
+import { STAGE_FILE, routeParams } from '../server/stageCore.js';
+import { readFlowGraph } from '../server/flowGraph.js';
+import { checkFlow, matchRoute, pathBetween } from '../server/links.js';
+import { recordingsOf, stepsBetween, stepsText } from '../server/recording.js';
+import { StageError, initStage, loadStage, resetStage, runStage, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
 import {
   defaultHubOptions,
   findHub,
@@ -178,13 +181,17 @@ their kind; only pages are mapped by "klose map". --json prints
   map: `Usage: klose map [--dev-server=URL] [--project=ID] [--param name=value ...] [--json]
 
 Puts every page of the app on the canvas: one live card per page route, in a
-project named "${DEFAULT_MAP_PROJECT}" (or --project), grouped by first path segment.
+project named "${DEFAULT_MAP_PROJECT}" (or --project). On an empty canvas they stand in the
+order one gets to them, read off the links in the code; select a page there to
+see where it leads.
 
   --dev-server=URL     Where the app is running. Defaults to devServer in
                        klose.config.json, else the router's usual port
                        (Expo 8081, Next.js 3000, Vite 5173). Localhost only.
+                       With a stage (klose stage), pages come from there.
   --param name=value   A value for a dynamic segment, e.g. --param id=42 for
-                       /users/[id]. Repeatable. A route whose params have no
+                       /users/[id]. Repeatable; with a stage, the stand-in
+                       data gives them. A route whose params have no
                        value gets a card without a frame, and a note saying
                        what it needs.
 
@@ -446,6 +453,9 @@ of them, and keeps one.
        klose flow status <project> [--json]
        klose flow approve <project> <nodeId|step:state>... | --all [--json]
        klose flow unapprove <project> <nodeId|step:state>... | --all [--json]
+       klose flow links [<page> [<page>]] [--json]
+       klose flow check <project> [--json]
+       klose flow recorded [<project>] [--json]
 
 A flow is one project holding a frame for every step of a user flow and every
 state of each step. <project> is a project id or its exact name.
@@ -454,9 +464,10 @@ state of each step. <project> is a project id or its exact name.
              canvas: steps left to right, a step's states stacked under it.
              The plan:
                { "description": "…",
-                 "steps": [ { "name": "Enter email", "description": "…",
+                 "steps": [ { "name": "Enter email", "description": "…", "route": "/sign-up",
                               "states": [ { "state": "default", "code": "…" },
                                           { "state": "error", "notes": "…", "code": "…" } ] } ] }
+             A step's "route" is the page it is on: "klose flow check" uses it.
              A state may also carry name, description, width and height. Every
              problem with the plan is reported at once, and nothing is created
              until it is valid.
@@ -466,6 +477,14 @@ state of each step. <project> is a project id or its exact name.
              or open comments).
   approve    Records the user's approval from the terminal. They normally
   unapprove  approve on the canvas; use this only when they told you to.
+  links      How the app's pages lead to each other, read off its source: what
+             is pressed, on which page, in which file. With one page, what
+             leads there and from there; with two, the shortest way between.
+  check      Holds a flow against that: whether each step's page exists, and
+             whether something leads from each step to the next. Best effort:
+             an address put together at run time can't always be read.
+  recorded   Flows the user recorded on the canvas by using the app: every
+             screen, and what they did on it.
 
 Changing a frame's code clears its approval: an approval is of what was seen.`,
   share: `Usage: klose share <projectId> [--host=<url>] [--json]
@@ -1690,7 +1709,15 @@ async function cmdMap(args) {
   if (!routes.some((r) => r.kind === 'page')) {
     fail(routers.length ? `no page routes found for ${routers.join(', ')}` : 'no router found: klose map reads expo-router, Next.js and React Router projects');
   }
-  const devServer = options.devServer || (await defaultDevServer(root, routers));
+  // An app set up with stand-ins is shown from there, and its parameters come from the stand-in data.
+  let stage = null;
+  try {
+    stage = options.devServer ? null : await loadStage(root);
+  } catch (err) {
+    process.stderr.write(`klose: ${STAGE_FILE} can't be used: ${err.message}\n`);
+  }
+  const devServer = options.devServer || (stage && (await stageStatus(root)).devServer) || (stage ? `http://localhost:${stage.port}` : await defaultDevServer(root, routers));
+  const graph = await readFlowGraph(root);
 
   let project;
   if (options.project) {
@@ -1701,7 +1728,7 @@ async function cmdMap(args) {
   }
   let plan;
   try {
-    plan = planMap({ routes, nodes: project?.nodes || [], devServer, params: options.params });
+    plan = planMap({ routes, nodes: project?.nodes || [], devServer, params: options.params, graph, ...(stage ? { paramsFor: (route) => routeParams(route, stage) } : {}) });
   } catch (err) {
     fail(err.message);
   }
@@ -2079,6 +2106,9 @@ function printFlowStatus(status) {
   else console.log('\nNothing is ready to build: waiting on the user to approve frames on the canvas, or on open comments.');
 }
 
+const linkLine = (l) => `${l.from} → ${l.to}  ${l.how === 'redirect' ? '(redirect)' : l.label ? JSON.stringify(l.label) : ''}  ${l.file}${l.line ? `:${l.line}` : ''}${l.menu ? '  (menu)' : ''}`;
+const unreadNote = (graph) => (graph.unread?.length ? ` The source of ${graph.unread.join(', ')} could not be read, so links from there are missing.` : '');
+
 async function cmdFlow(args) {
   const [sub, ...rest] = args;
   const json = hasFlag(rest, '--json');
@@ -2142,6 +2172,69 @@ async function cmdFlow(args) {
       if (json) return printJson(result);
       console.log(`${approve ? 'Approved' : 'Cleared the approval of'} ${changed.length} frame${changed.length === 1 ? '' : 's'} in "${project.name}"${result.unchanged ? ` (${result.unchanged} already ${approve ? 'approved' : 'without one'})` : ''}.`);
       for (const n of changed) console.log(`  step ${n.step} · ${n.state || 'default'}  ${n.name}`);
+      return;
+    }
+    case 'links': {
+      const graph = await readFlowGraph(root);
+      const [from, to] = positional.map((page) => {
+        const route = graph.routes.includes(page) ? page : matchRoute(page.startsWith('/') ? page : `/${page}`, graph.routes);
+        if (!route) fail(`the app has no page ${JSON.stringify(page)} (see "klose routes")`);
+        return route;
+      });
+      if (to) {
+        const way = pathBetween(graph, from, to);
+        if (json) return printJson({ from, to, way });
+        if (!way) return console.log(`Nothing in the code leads from ${from} to ${to}.${unreadNote(graph)}`);
+        if (!way.length) return console.log('That is the same page.');
+        return way.forEach((l) => console.log(linkLine(l)));
+      }
+      const links = from ? graph.links.filter((l) => l.from === from || l.to === from) : graph.links;
+      if (json) return printJson({ ...(from ? { page: from } : { routes: graph.routes }), links, unread: graph.unread });
+      if (!graph.routes.length) return console.log('No router found: klose flow links reads expo-router, Next.js and React Router projects.');
+      if (!links.length) console.log(from ? `Nothing in the code leads to ${from} or away from it.` : 'No links found between the pages.');
+      for (const l of links) console.log(linkLine(l));
+      const note = unreadNote(graph);
+      if (note) console.log(note.trim());
+      return;
+    }
+    case 'check': {
+      if (!positional[0]) fail('usage: klose flow check <project> [--json]');
+      const project = await findProject(positional[0]);
+      const { steps, moves } = checkFlow(project, await readFlowGraph(root));
+      if (!steps.length) fail(`"${project.name}" has no flow frames (none of its sketches has a step)`);
+      if (json) return printJson({ projectId: project.id, name: project.name, steps, moves });
+      const said = {
+        link: (m) => `press ${m.link.label ? JSON.stringify(m.link.label) : 'a link'} (${m.link.file}${m.link.line ? `:${m.link.line}` : ''})`,
+        same: () => 'the same page',
+        around: (m) => `only by way of ${m.way.slice(0, -1).map((l) => l.to).join(', ')}`,
+        none: () => 'NOTHING IN THE CODE LEADS THERE',
+        new: () => 'to be built',
+        unknown: () => "can't tell: give the step's frames a \"route\", or its page couldn't be read",
+      };
+      steps.forEach((s, i) => {
+        console.log(`  ${s.step}. ${s.name}  ${s.route ? `${s.route}${s.exists ? '' : '  (no such page yet)'}` : '(no route)'}`);
+        if (moves[i]) console.log(`       ↓ ${said[moves[i].found](moves[i])}`);
+      });
+      return;
+    }
+    case 'recorded': {
+      const projects = positional[0] ? [await findProject(positional[0])] : await store.listProjects(root);
+      const flows = projects.flatMap((project) =>
+        recordingsOf(project.nodes).map((flow) => ({
+          projectId: project.id,
+          name: flow.name,
+          screens: flow.frames.map((n, i) => ({ nodeId: n.id, name: n.name, route: n.route || null, url: n.url, did: stepsText(stepsBetween(flow.frames[i - 1], n)) })),
+        }))
+      );
+      if (json) return printJson(flows);
+      if (!flows.length) return console.log('No recorded flows. On the canvas, select a page of the app and press "Record a flow".');
+      for (const flow of flows) {
+        console.log(`${flow.name} (project ${flow.projectId})`);
+        flow.screens.forEach((s, i) => {
+          for (const did of s.did) console.log(`       ${did}`);
+          console.log(`  ${i + 1}. ${s.name}  ${s.route || s.url}  ${s.nodeId}`);
+        });
+      }
       return;
     }
     default:

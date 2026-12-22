@@ -10,7 +10,7 @@
  *
  * Pure: no filesystem, so the canvas can import it too.
  */
-import { DEFAULT_NODE, FIRST_NODE_AT, MAX_STATE_CHARS, NODE_GAP } from './storeCore.js';
+import { DEFAULT_NODE, FIRST_NODE_AT, MAX_STATE_CHARS, NODE_GAP, mapFieldsProblem } from './storeCore.js';
 import { isFeedback } from './thread.js';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -25,7 +25,7 @@ const MAX_FRAME = 4000;
 /**
  * Every problem with a flow plan, as a list of messages (empty when it is
  * fine). The plan:
- *   { description?, steps: [{ name, description?, states: [{ state, name?, description?, notes?, code, width?, height? }] }] }
+ *   { description?, steps: [{ name, description?, route?, states: [{ state, name?, description?, notes?, code, width?, height? }] }] }
  */
 export function planProblems(plan) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return ['the plan must be a JSON object: { description, steps: [...] }'];
@@ -41,6 +41,8 @@ export function planProblems(plan) {
     if (!step || typeof step !== 'object' || Array.isArray(step)) return problems.push(`${at} must be an object: { name, states: [...] }`);
     if (!isText(step.name)) problems.push(`${at}.name is required`);
     if (!optionalText(step.description)) problems.push(`${at}.description must be a string`);
+    const badRoute = mapFieldsProblem({ route: step.route });
+    if (badRoute) problems.push(`${at}.${badRoute}`);
     if (!Array.isArray(step.states) || !step.states.length) return problems.push(`${at}.states must be a non-empty list (every step has at least its "default" state)`);
     if (step.states.length > MAX_STEP_STATES) problems.push(`${at} has ${step.states.length} states; the most is ${MAX_STEP_STATES}`);
     const seen = new Set();
@@ -89,6 +91,7 @@ export function planNodes(plan, { newId, now = Date.now() }) {
         status: 'sketch',
         step: i + 1,
         state: s.state,
+        ...(isText(step.route) ? { route: step.route } : {}),
         code: s.code,
         x,
         y,

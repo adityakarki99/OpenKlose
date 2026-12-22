@@ -3,9 +3,10 @@ import { AlertTriangle, Loader2, PlugZap } from 'lucide-react';
 import { STATIC } from '../../lib/mode';
 import { currentShare } from '../../lib/shareSession';
 import { isAllowedLiveUrl } from '../../server/storeCore.js';
+import { stepProblem } from '../../server/recording.js';
 import { acceptFromBridge, createNonce } from '../../lib/bridgeProtocol.js';
 import { readStyleTargets } from '../../lib/targeting.js';
-import type { PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
+import type { PinPosition, RecordedStep, SelectedElementInfo, StyleTarget } from '../../types';
 import type { PreviewHandle } from './Preview';
 
 /**
@@ -64,20 +65,45 @@ interface LivePreviewProps {
   onBridgeChange?: (bridged: boolean) => void;
   /** Fired once per page load, when the bridge has answered: a good moment to refresh the snapshot. */
   onBridgeReady?: () => void;
+  /** Watch what is done in the page (server/recording.js). */
+  recording?: boolean;
+  onRecorded?: (event: RecordedEvent) => void;
+  /** Steps to do in the page once it is up, to bring it to where a recording was. Only on the stage. */
+  replay?: RecordedStep[];
   /** Where the app this page belongs to is, when Klose can run it (services/stageService.ts). */
   app?: { phase: 'stopped' | 'starting' | 'ready' | 'failed'; onStage: boolean; log?: string[]; onStart: () => void };
+}
+
+/** Something done while recording, with the picture of the screen it was done on. */
+export interface RecordedEvent {
+  step: RecordedStep;
+  path: string;
+  heading: string;
+  picture: Promise<string | null>;
+}
+
+/** The screen as it is, and where that is. */
+export interface Shot {
+  path: string;
+  heading: string;
+  picture: string | null;
+}
+
+export interface LiveHandle extends PreviewHandle {
+  /** What the window shows now, once the page has come to rest. */
+  shot: () => Promise<Shot | null>;
 }
 
 type Phase = 'probing' | 'loading' | 'live' | 'down';
 
 interface PendingCapture {
-  resolve: (dataUrl: string) => void;
+  resolve: (dataUrl: string, message?: any) => void;
   reject: (error: Error) => void;
   timer: number;
 }
 
-const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePreview(
-  { url, snapshot, fallback, fallbackHandle, interactive = false, title, isInspecting = false, onElementSelect, onContentSize, pinTargets, onPins, onBridgeChange, onBridgeReady, app },
+const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePreview(
+  { url, snapshot, fallback, fallbackHandle, interactive = false, title, isInspecting = false, onElementSelect, onContentSize, pinTargets, onPins, onBridgeChange, onBridgeReady, recording = false, onRecorded, replay, app },
   ref
 ) {
   const allowed = isAllowedLiveUrl(url);
@@ -92,8 +118,11 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
   const pendingRef = useRef(new Map<string, PendingCapture>());
   const bridgedRef = useRef(false);
   bridgedRef.current = bridged;
-  const handlers = useRef({ onElementSelect, onContentSize, onPins, onBridgeChange, onBridgeReady });
-  handlers.current = { onElementSelect, onContentSize, onPins, onBridgeChange, onBridgeReady };
+  const handlers = useRef({ onElementSelect, onContentSize, onPins, onBridgeChange, onBridgeReady, onRecorded });
+  handlers.current = { onElementSelect, onContentSize, onPins, onBridgeChange, onBridgeReady, onRecorded };
+  // Playing a recording back: how many steps are done, the one being done now, and what stopped it.
+  const [play, setPlay] = useState<{ done: number; loads: number; problem?: string }>({ done: 0, loads: 0 });
+  const actingRef = useRef<string | null>(null);
 
   // The origin messages must come from. A page that navigates the frame
   // elsewhere stops matching, so it is simply not bridged.
@@ -112,6 +141,19 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
       target.postMessage({ klose: 'canvas', nonce: nonceRef.current, ...message }, origin);
     },
     [origin]
+  );
+
+  /** The answer to a picture the page is taking: under `id` it was asked for, or announced. */
+  const awaitCapture = useCallback(
+    (id: string) =>
+      new Promise<{ dataUrl: string; message: any }>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingRef.current.delete(id);
+          reject(new Error('The page took too long to produce a screenshot.'));
+        }, CAPTURE_TIMEOUT_MS);
+        pendingRef.current.set(id, { resolve: (dataUrl, message) => resolve({ dataUrl, message }), reject, timer });
+      }),
+    []
   );
 
   const setBridge = useCallback((value: boolean) => {
@@ -156,15 +198,19 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
             return;
           }
           const id = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          const timer = window.setTimeout(() => {
-            pendingRef.current.delete(id);
-            reject(new Error('The page took too long to produce a screenshot.'));
-          }, CAPTURE_TIMEOUT_MS);
-          pendingRef.current.set(id, { resolve, reject, timer });
+          awaitCapture(id).then((answer) => resolve(answer.dataUrl), reject);
           postToFrame({ type: 'capture', id, scale: options?.scale ?? 2 });
         }),
+      shot: async () => {
+        if (!bridgedRef.current) return null;
+        const id = `shot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const answer = awaitCapture(id);
+        postToFrame({ type: 'capture', id, scale: 1, viewport: true });
+        const { dataUrl, message } = await answer;
+        return { picture: dataUrl, path: String(message?.path || '/'), heading: String(message?.heading || '') };
+      },
     }),
-    [postToFrame, fallbackHandle]
+    [postToFrame, fallbackHandle, awaitCapture]
   );
 
   useEffect(() => {
@@ -187,6 +233,10 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
       if (message.type === 'klose:ready') {
         stopHello();
         setBridge(true);
+        // A page that loaded anew in the middle of a step did what the step asked for.
+        const acting = actingRef.current !== null;
+        actingRef.current = null;
+        setPlay((p) => ({ ...p, done: p.done + (acting ? 1 : 0), loads: p.loads + 1 }));
         handlers.current.onBridgeReady?.();
         return;
       }
@@ -208,15 +258,26 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
           if (!pending) break;
           pendingRef.current.delete(message.id);
           window.clearTimeout(pending.timer);
-          if (typeof message.dataUrl === 'string') pending.resolve(message.dataUrl);
+          if (typeof message.dataUrl === 'string') pending.resolve(message.dataUrl, message);
           else pending.reject(new Error(typeof message.message === 'string' ? message.message : 'Screenshot failed'));
           break;
         }
+        case 'recorded': {
+          if (stepProblem(message.step)) break;
+          const picture = typeof message.picture === 'string' ? awaitCapture(message.picture).then((a) => a.dataUrl, () => null) : Promise.resolve(null);
+          handlers.current.onRecorded?.({ step: message.step, path: String(message.path || '/'), heading: String(message.heading || ''), picture });
+          break;
+        }
+        case 'acted':
+          if (message.id !== actingRef.current) break;
+          actingRef.current = null;
+          setPlay((p) => (message.ok ? { ...p, done: p.done + 1 } : { ...p, problem: typeof message.message === 'string' ? message.message : 'That step could not be done' }));
+          break;
       }
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [origin, setBridge, stopHello]);
+  }, [origin, setBridge, stopHello, awaitCapture]);
 
   // Sent as a string key so a new array with the same targets doesn't re-post.
   const pinTargetsKey = JSON.stringify(pinTargets ?? []);
@@ -227,6 +288,24 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
   useEffect(() => {
     if (bridged) postToFrame({ type: 'setInspecting', value: isInspecting });
   }, [bridged, isInspecting, postToFrame]);
+
+  // Every page load is a new bridge, so it is told each time.
+  useEffect(() => {
+    if (bridged && recording) {
+      postToFrame({ type: 'record', value: true });
+      return () => postToFrame({ type: 'record', value: false });
+    }
+  }, [bridged, recording, play.loads, postToFrame]);
+
+  const steps = replay && app?.onStage ? replay : null;
+  const playing = !!steps && play.done < steps.length && !play.problem;
+  useEffect(() => {
+    if (!bridged || !playing || actingRef.current) return;
+    const id = `act-${play.done}-${Date.now()}`;
+    actingRef.current = id;
+    postToFrame({ type: 'act', id, step: steps![play.done] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridged, playing, play.done, play.loads, postToFrame]);
 
   useEffect(() => {
     if (!mayDraw) return;
@@ -310,7 +389,7 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
 
   if (phase === 'probing') return <div className="h-full w-full" data-live-state="probing" />;
 
-  return (
+  const frame = (
     <iframe
       ref={iframeRef}
       title={title ? `${title} (live)` : 'Live component'}
@@ -323,9 +402,20 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
         startHandshake();
       }}
       className="block h-full w-full border-0 bg-white"
-      style={{ pointerEvents: interactive ? 'auto' : 'none' }}
+      style={{ pointerEvents: interactive && !playing ? 'auto' : 'none' }}
       data-live-state={phase}
     />
+  );
+  if (!steps?.length) return frame;
+  return (
+    <div className="relative h-full w-full">
+      {frame}
+      {(playing || play.problem) && (
+        <p role="status" className="absolute inset-x-[1em] bottom-[1em] mx-auto w-fit max-w-full rounded-lg bg-app-primary px-[0.8em] py-[0.4em] text-[length:calc(15px*var(--on-screen,1))] font-medium leading-snug text-app-surface-elevated" data-replay={play.problem ? 'stopped' : 'playing'}>
+          {play.problem ? `Stopped at step ${play.done + 1} of ${steps.length}: ${play.problem}.` : `Going back to this screen, step ${play.done + 1} of ${steps.length}`}
+        </p>
+      )}
+    </div>
   );
 });
 

@@ -45,7 +45,7 @@ export const variantLetter = (node, id) => String.fromCharCode(65 + (id ? 1 + (n
 
 /** A version as the sketch it would be on its own: what the preview, the repo's bundler and the trust record see. */
 export function variantNode(node, variant) {
-  const { variants: _variants, url: _url, builtFilePath: _file, approval: _approval, snapshot: _snapshot, exportName: _export, ...rest } = node;
+  const { variants: _variants, url: _url, builtFilePath: _file, approval: _approval, snapshot: _snapshot, exportName: _export, recorded: _recorded, ...rest } = node;
   return { ...rest, id: `${node.id}--${variant.id}`, name: `${node.name || 'Untitled sketch'} (${variant.name || `version ${variantLetter(node, variant.id)}`})`, status: 'sketch', code: variant.code, ...(variant.exportName ? { exportName: variant.exportName } : {}) };
 }
 

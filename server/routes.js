@@ -5,6 +5,7 @@
 // folders, React Router best-effort from `path` literals in source. Every
 // route is reported in one pattern syntax whatever the router: `/users/[id]`
 // for a param, `/docs/[...rest]` for a catch-all.
+import { depths } from './links.js';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -22,7 +23,7 @@ export const DEFAULT_DEV_SERVERS = {
 const SOURCE_EXT = /\.(tsx|ts|jsx|js|mdx|md)$/;
 // Folders a source scan stays out of. Inside a route folder only node_modules is
 // skipped: `build` or `public` there is a route like any other.
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'public', 'android', 'ios', '__tests__', '__mocks__']);
+export const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'public', 'android', 'ios', '__tests__', '__mocks__']);
 const SKIP_IN_ROUTES = new Set(['node_modules', '__tests__', '__mocks__']);
 
 async function readPackageJson(root) {
@@ -45,7 +46,7 @@ export async function detectRouters(root) {
 }
 
 /** Every source file under `dir` (repo-relative, posix), skipping dot folders and build output. */
-async function walk(root, dir, skip = SKIP_IN_ROUTES) {
+export async function walk(root, dir, skip = SKIP_IN_ROUTES) {
   const out = [];
   let entries;
   try {
@@ -146,7 +147,7 @@ async function nextRoutes(root) {
  * `text` with comments and the contents of strings blanked out (same length,
  * so offsets still line up), for counting brackets without being fooled.
  */
-function blankStringsAndComments(text) {
+export function blankStringsAndComments(text) {
   const out = text.split('');
   let i = 0;
   const blank = (from, to) => {
@@ -167,7 +168,12 @@ function blankStringsAndComments(text) {
       i = stop;
     } else if (ch === '"' || ch === "'" || ch === '`') {
       let j = i + 1;
-      while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+      while (j < text.length && text[j] !== ch && (ch === '`' || text[j] !== '\n')) j += text[j] === '\\' ? 2 : 1;
+      // An apostrophe in JSX text ("isn't"), not a string.
+      if (text[j] !== ch) {
+        i++;
+        continue;
+      }
       blank(i + 1, Math.min(j, text.length));
       i = j + 1;
     } else {
@@ -198,40 +204,79 @@ function normalisePattern(p) {
   return `/${segments.join('/')}`;
 }
 
-/** Paths of route objects (`{ path: 'x', children: [...] }`), nested ones joined to their parent. */
-function objectRoutePaths(text, blanked) {
+/**
+ * Route objects (`{ path: 'x', children: [...] }`), nested ones joined to their
+ * parent: `[{ path, element, parents }]`. `element` is the source of what it
+ * shows ('' when it says nothing readable), `parents` that of the routes it is
+ * nested in, outermost first.
+ */
+function objectRoutes(text, blanked) {
   const found = [];
-  const open = []; // per brace depth: the path of the route object open at that depth
+  const open = []; // per brace depth: the route object open at that depth
   let depth = 0;
-  const key = /[{}]|\b(path|index)\s*:\s*/g;
+  const at = (d) => (open[d] ||= { path: undefined, element: '' });
+  const key = /[{}]|\b(path|index|element|Component|lazy)\s*:\s*/g;
   let m;
   while ((m = key.exec(blanked))) {
     if (m[0] === '{') {
-      depth++;
+      open[++depth] = undefined;
     } else if (m[0] === '}') {
-      open.length = Math.min(open.length, depth);
       depth = Math.max(0, depth - 1);
     } else {
-      const parent = open.slice(0, depth).reverse().find((p) => p !== undefined) ?? '/';
+      const outer = open.slice(0, depth).filter(Boolean);
+      const parent = outer.reduce((p, o) => o.path ?? p, '/');
+      const parents = () => outer.map((o) => o.element);
       const rest = text.slice(key.lastIndex);
       if (m[1] === 'index') {
-        if (/^true\b/.test(rest)) found.push(parent);
+        if (/^true\b/.test(rest)) found.push({ path: parent, route: at(depth), parents });
+        continue;
+      }
+      if (m[1] !== 'path') {
+        // Up to where the next key of the same object starts, or the object ends.
+        const end = valueEnd(blanked, key.lastIndex);
+        at(depth).element = text.slice(key.lastIndex, end);
+        key.lastIndex = end;
         continue;
       }
       const lit = /^(["'`])([^"'`\n]*)\1/.exec(rest);
       if (!lit || !ROUTE_LITERAL.test(lit[2])) continue;
-      const full = joinPath(parent, lit[2]);
-      open[depth] = full;
-      found.push(full);
+      const route = at(depth);
+      route.path = joinPath(parent, lit[2]);
+      found.push({ path: route.path, route, parents });
     }
   }
-  return found;
+  // Read last: `element` may stand after `path` in the source.
+  return found.map(({ path: p, route, parents }) => ({ path: p, element: route.element, parents: parents().filter(Boolean) }));
 }
 
-/** Paths of `<Route path="x">` elements, nested ones joined to their parent. */
-function jsxRoutePaths(text, blanked) {
+/** Where the value starting at `from` ends: the first comma or closing bracket outside its own brackets. */
+export function valueEnd(blanked, from) {
+  let depth = 0;
+  for (let i = from; i < blanked.length; i++) {
+    const ch = blanked[i];
+    if ('({['.includes(ch)) depth++;
+    else if (')}]'.includes(ch) && --depth < 0) return i;
+    else if (ch === ',' && depth === 0) return i;
+  }
+  return blanked.length;
+}
+
+/** Where the JSX tag opened before `from` ends: the first `>` outside braces (`element={<Home />}` has its own). */
+export function tagEnd(blanked, from) {
+  let braces = 0;
+  let i = from;
+  for (; i < blanked.length; i++) {
+    if (blanked[i] === '{') braces++;
+    else if (blanked[i] === '}') braces--;
+    else if (blanked[i] === '>' && braces <= 0) break;
+  }
+  return i;
+}
+
+/** `<Route path="x">` elements, in the same shape as objectRoutes. */
+function jsxRoutes(text, blanked) {
   const found = [];
-  const open = []; // paths of the <Route> elements we're inside (null for a pathless one)
+  const open = []; // the <Route> elements we're inside; `path` is null for a pathless one
   const tag = /<Route\b|<\/Route\s*>/g;
   let m;
   while ((m = tag.exec(blanked))) {
@@ -239,46 +284,47 @@ function jsxRoutePaths(text, blanked) {
       open.pop();
       continue;
     }
-    // The tag ends at the first `>` outside braces: `element={<Home />}` has its own.
-    let i = tag.lastIndex;
-    let braces = 0;
-    for (; i < blanked.length; i++) {
-      if (blanked[i] === '{') braces++;
-      else if (blanked[i] === '}') braces--;
-      else if (blanked[i] === '>' && braces <= 0) break;
-    }
+    const i = tagEnd(blanked, tag.lastIndex);
     const attrs = text.slice(tag.lastIndex, i);
+    const element = /(?:^|\s)(?:element|Component|component|lazy)\s*=\s*\{/.exec(blanked.slice(tag.lastIndex, i));
+    const shows = element ? text.slice(tag.lastIndex + element.index + element[0].length, valueEnd(blanked, tag.lastIndex + element.index + element[0].length)) : '';
     const selfClosing = blanked[i - 1] === '/';
     tag.lastIndex = i + 1;
-    const parent = [...open].reverse().find((p) => p !== null) ?? '/';
+    const parent = [...open].reverse().find((o) => o.path !== null)?.path ?? '/';
+    const parents = open.map((o) => o.element).filter(Boolean);
     const lit = /(?:^|\s)path\s*=\s*\{?\s*(["'`])([^"'`\n]*)\1/.exec(attrs);
     let full = null;
     if (lit && ROUTE_LITERAL.test(lit[2])) {
       full = joinPath(parent, lit[2]);
-      found.push(full);
+      found.push({ path: full, element: shows, parents });
     } else if (/(?:^|\s)index(?=[\s=/]|$)/.test(attrs.replace(/\{[\s\S]*\}/g, ''))) {
-      found.push(parent);
+      found.push({ path: parent, element: shows, parents });
     }
-    if (!selfClosing) open.push(full);
+    if (!selfClosing) open.push({ path: full, element: shows });
   }
   return found;
 }
 
-async function reactRouterRoutes(root) {
+/** Every React Router route in the source, with what it shows: `[{ path, element, parents, file, text }]`. */
+export async function reactRouterElements(root) {
   const routes = [];
   for (const file of await walk(root, '', SKIP_DIRS)) {
     if (!/\.(tsx|ts|jsx|js)$/.test(file) || /\.(test|spec|stories|d)\.[jt]sx?$/.test(file)) continue;
     const text = await readFile(path.join(root, file), 'utf-8').catch(() => '');
     if (!/['"](react-router|react-router-dom)['"]/.test(text)) continue;
     const blanked = blankStringsAndComments(text);
-    for (const raw of [...objectRoutePaths(text, blanked), ...jsxRoutePaths(text, blanked)]) {
-      const pattern = normalisePattern(raw);
+    for (const route of [...objectRoutes(text, blanked), ...jsxRoutes(text, blanked)]) {
+      const pattern = normalisePattern(route.path);
       // A bare `*` at the top is the not-found page, not an address.
       if (pattern === '/[...splat]') continue;
-      routes.push(toRoute(pattern.split('/').filter(Boolean), file, 'react-router', 'page'));
+      routes.push({ ...route, path: pattern, file, text });
     }
   }
   return routes;
+}
+
+async function reactRouterRoutes(root) {
+  return (await reactRouterElements(root)).map((r) => toRoute(r.path.split('/').filter(Boolean), r.file, 'react-router', 'page'));
 }
 
 /**
@@ -337,6 +383,9 @@ const CARD = { width: 480, height: 360 };
 const GAP = 80;
 const START = { x: 200, y: 160 };
 const PER_ROW = 5;
+/** In a map laid out by links: room for the words on an arrow, and how many cards stand under each other. */
+const LINK_GAP = 220;
+const PER_COLUMN = 5;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -350,19 +399,24 @@ export function needsParamsNote(routePath, missing) {
  * What `klose map` should do to a project, without doing it.
  *
  * - `add`: cards for page routes the project has no card for yet, laid out
- *   below everything already there, one band per first path segment;
+ *   below everything already there, one band per first path segment. On an empty
+ *   canvas, with the app's links (`graph`), they stand in columns instead: where
+ *   the app starts on the left, then what is one step away, and so on;
  * - `fill`: `{ id, updates }` for cards made earlier without an address whose
  *   params now have values (nothing else on an existing card is ever touched);
  * - `kept`: routes that already have a card;
  * - `missing`: routes on cards that the app no longer has, with the cards' ids;
  * - `needParams`: routes still waiting for `--param` values.
+ *
+ * `paramsFor(route)` gives a route's values where `params` has none.
  */
-export function planMap({ routes, nodes = [], devServer, params = {} }) {
+export function planMap({ routes, nodes = [], devServer, params = {}, paramsFor = () => ({}), graph = null }) {
   const base = String(devServer || '').replace(/\/+$/, '');
   if (!isAllowedLiveUrl(base)) {
     throw new Error(`dev server must be http(s) on localhost, 127.0.0.1, [::1] or *.localhost, with no credentials: ${JSON.stringify(devServer)}`);
   }
-  const pages = routes.filter((r) => r.kind === 'page');
+  // An unnamed catch-all is where unknown addresses end up, not a page to look at.
+  const pages = routes.filter((r) => r.kind === 'page' && !r.path.endsWith('/[...splat]'));
   // The card for a route itself is the one with no `state`; state cards sit beside it.
   const routeCards = new Map();
   for (const n of nodes) if (typeof n.route === 'string' && !n.state && !routeCards.has(n.route)) routeCards.set(n.route, n);
@@ -373,7 +427,7 @@ export function planMap({ routes, nodes = [], devServer, params = {} }) {
   const needParams = [];
   const fresh = [];
   for (const route of pages) {
-    const filled = fillRoute(route.path, params);
+    const filled = fillRoute(route.path, { ...paramsFor(route.path), ...params });
     const url = filled.pathname !== undefined ? `${base}${filled.pathname === '/' ? '/' : filled.pathname}` : null;
     if (!url) needParams.push({ route: route.path, params: filled.missing });
     const card = routeCards.get(route.path);
@@ -391,6 +445,35 @@ export function planMap({ routes, nodes = [], devServer, params = {} }) {
 
   const placed = nodes.filter((n) => isNum(n.x) && isNum(n.y));
   let y = placed.length ? Math.max(...placed.map((n) => n.y + (isNum(n.height) ? n.height : CARD.height))) + GAP : START.y;
+  const card = ({ route, url, missing }, x, top) => ({
+    name: route.path,
+    description: `The ${route.path} route (${route.file}).`,
+    route: route.path,
+    ...(url ? { url } : { notes: needsParamsNote(route.path, missing) }),
+    x,
+    y: top,
+    ...CARD,
+  });
+  const far = graph && !placed.length ? depths(graph) : null;
+  if (far && new Set(fresh.map((f) => far.get(f.route.path)).filter((d) => d !== undefined)).size > 1) {
+    const reached = fresh.filter((f) => far.has(f.route.path)).sort((a, b) => far.get(a.route.path) - far.get(b.route.path));
+    let x = START.x;
+    let row = 0;
+    let depth = 0;
+    let lowest = y;
+    for (const item of reached) {
+      if (far.get(item.route.path) !== depth || row === PER_COLUMN) {
+        depth = far.get(item.route.path);
+        x += CARD.width + LINK_GAP;
+        row = 0;
+      }
+      add.push(card(item, x, y + row * (CARD.height + GAP)));
+      row += 1;
+      lowest = Math.max(lowest, y + row * (CARD.height + GAP));
+    }
+    fresh.splice(0, fresh.length, ...fresh.filter((f) => !far.has(f.route.path)));
+    y = lowest;
+  }
   const groups = new Map();
   for (const item of fresh) {
     const group = item.route.path.split('/')[1] || '';
@@ -398,17 +481,7 @@ export function planMap({ routes, nodes = [], devServer, params = {} }) {
     groups.get(group).push(item);
   }
   for (const items of groups.values()) {
-    items.forEach(({ route, url, missing }, i) => {
-      add.push({
-        name: route.path,
-        description: `The ${route.path} route (${route.file}).`,
-        route: route.path,
-        ...(url ? { url } : { notes: needsParamsNote(route.path, missing) }),
-        x: START.x + (i % PER_ROW) * (CARD.width + GAP),
-        y: y + Math.floor(i / PER_ROW) * (CARD.height + GAP),
-        ...CARD,
-      });
-    });
+    items.forEach((item, i) => add.push(card(item, START.x + (i % PER_ROW) * (CARD.width + GAP), y + Math.floor(i / PER_ROW) * (CARD.height + GAP))));
     y += Math.ceil(items.length / PER_ROW) * (CARD.height + GAP);
   }
 

@@ -24,6 +24,8 @@ export interface CaptureOptions {
   scale?: number;
   /** Painted behind the component, so the PNG is not transparent. */
   background?: string;
+  /** Only what the window shows, not the whole length of the page. */
+  viewport?: boolean;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -112,10 +114,10 @@ export async function capture(target: HTMLElement, options: CaptureOptions = {})
   const background = options.background || '#0f172a';
 
   const rect = target.getBoundingClientRect();
-  const width = Math.max(1, Math.ceil(rect.width));
-  const height = Math.max(1, Math.ceil(rect.height));
-
   const doc = target.ownerDocument;
+  const view = options.viewport ? doc.defaultView : null;
+  const width = Math.max(1, Math.ceil(view ? view.innerWidth : rect.width));
+  const height = Math.max(1, Math.ceil(view ? view.innerHeight : rect.height));
   const container = doc.createElementNS(XHTML_NS, 'div') as HTMLDivElement;
   // Typography is inherited from <html>/<body> in the live document, and the
   // foreignObject has neither — so the root's text styles are carried over
@@ -142,9 +144,10 @@ export async function capture(target: HTMLElement, options: CaptureOptions = {})
   // clone has to size itself against the container instead.
   clone.style.position = 'relative';
   clone.style.inset = 'auto';
-  clone.style.width = `${width}px`;
-  clone.style.height = `${height}px`;
-  clone.style.margin = '0';
+  clone.style.width = `${view ? Math.ceil(rect.width) : width}px`;
+  clone.style.height = `${view ? Math.max(height, Math.ceil(rect.height)) : height}px`;
+  // Scrolled as far as the page is.
+  clone.style.margin = view ? `${Math.round(rect.top)}px 0 0 ${Math.round(rect.left)}px` : '0';
   clone.style.overflow = 'hidden';
   container.appendChild(clone);
 

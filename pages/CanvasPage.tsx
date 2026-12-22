@@ -16,13 +16,19 @@ import {
   MIN_NODE_HEIGHT,
   DEFAULT_PROJECT_CONTEXT,
 } from '../constants';
-import SketchNode, { canStyleSketch, drawnNode, versionOf } from '../components/Canvas/SketchNode';
+import SketchNode, { canStyleSketch, drawnNode, recordingWorld, versionOf } from '../components/Canvas/SketchNode';
 import { ActionBar, Tool } from '../components/Canvas/ActionBar';
 import type { SlipView } from '../components/Canvas/Slip';
 import ZoomControl from '../components/Canvas/ZoomControl';
 import { Minimap } from '../components/Canvas/Minimap';
 import { Toast, ToastMessage } from '../components/Canvas/Toast';
 import { PagesPanel } from '../components/Canvas/PagesPanel';
+import { FlowArrows } from '../components/Canvas/FlowArrows';
+import { RecordBar } from '../components/Canvas/RecordBar';
+import type { RecordedEvent, Shot } from '../components/Runtime/LivePreview';
+import { resetStage, useFlowGraph, useStage } from '../services/stageService';
+import { flowPlace, recordedNodes, screensOf, stepText } from '../server/recording.js';
+import { matchRoute } from '../server/links.js';
 import { ShortcutsDialog } from '../components/Canvas/ShortcutsDialog';
 import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
 import { CommentList, LIST_WIDTH } from '../components/Sidebar/CommentList';
@@ -35,7 +41,7 @@ import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNe
 import { mergeSketches, same } from '../lib/merge.js';
 import { withReply } from '../server/thread.js';
 import { isReal, keepVariant, variantLetter } from '../server/variants.js';
-import { placeNode, settleApproval } from '../server/storeCore.js';
+import { MAX_SNAPSHOT_CHARS, placeNode, settleApproval } from '../server/storeCore.js';
 import { STATIC } from '../lib/mode';
 import { currentShare } from '../lib/shareSession';
 import { useHistory } from '../hooks/useHistory';
@@ -49,10 +55,16 @@ interface PointerSample {
   altKey: boolean;
 }
 
-/** Canvas bounds and snapping rules handed to every drag/resize. */
+/** Room kept beyond the outermost card: a long flow or a big map runs past the usual canvas. */
+const CANVAS_ROOM = 2000;
+const canvasSize = (nodes: ComponentNode[]) => {
+  const bounds = boundsOf(nodes);
+  const grow = (usual: number, end: number) => Math.max(usual, Math.ceil((end + CANVAS_ROOM) / 1000) * 1000);
+  return { canvasWidth: grow(CANVAS_WIDTH, bounds ? bounds.x + bounds.width : 0), canvasHeight: grow(CANVAS_HEIGHT, bounds ? bounds.y + bounds.height : 0) };
+};
+
+/** Snapping rules and smallest sizes for every drag/resize, next to the canvas's bounds. */
 const FRAME_LIMITS = {
-  canvasWidth: CANVAS_WIDTH,
-  canvasHeight: CANVAS_HEIGHT,
   minWidth: MIN_NODE_WIDTH,
   minHeight: MIN_NODE_HEIGHT,
   grid: GRID_SIZE,
@@ -367,13 +379,83 @@ const CanvasPage: React.FC = () => {
     setPagesOpen(false);
     showNodeRef.current = node.id;
   };
-  // Shown once it is on the canvas: its place isn't known to the view before.
-  const showNodeRef = useRef<string | null>(null);
+
+  const canvas = canvasSize(nodes);
+
+  // --- Recording a flow: every screen something is pressed on becomes a card ---
+  const stage = useStage();
+  const [recording, setRecording] = useState<{ nodeId: string; name: string; screens: number; last: string | null; saving: boolean } | null>(null);
+  const recordedRef = useRef<RecordedEvent[]>([]);
+  const shotRef = useRef<(() => Promise<Shot | null>) | null>(null);
+  const flowGraph = useFlowGraph(canOpenPages && nodes.some((n) => n.url && n.route));
+
+  const handleRecord = async (nodeId: string) => {
+    setTool(null);
+    setComposingId(null);
+    setActiveComment(null);
+    setPagesOpen(false);
+    recordedRef.current = [];
+    // It starts from the stand-in data as it is written, so it can be played back from there.
+    if (stage.phase === 'ready') await resetStage(recordingWorld(nodeId)).catch(() => {});
+    setSelectedNodeId(nodeId);
+    setRecording({ nodeId, name: '', screens: 1, last: null, saving: false });
+  };
+  const handleRecorded = (event: RecordedEvent) => {
+    recordedRef.current.push(event);
+    const leaves = event.step.kind === 'click' || event.step.kind === 'key';
+    const last = stepText(event.step);
+    setRecording((r) => r && { ...r, screens: r.screens + (leaves ? 1 : 0), last: last[0].toUpperCase() + last.slice(1) });
+  };
+  const handleSaveRecording = async () => {
+    const source = nodesRef.current.find((n) => n.id === recording?.nodeId);
+    if (!recording || !source?.url) return setRecording(null);
+    setRecording({ ...recording, saving: true });
+    try {
+      // The last screen first: the page may still be moving on.
+      const shot = await shotRef.current?.().catch(() => null);
+      const events = await Promise.all(recordedRef.current.map(async (e) => ({ ...e, picture: await e.picture })));
+      const fits = (picture: string | null | undefined) => (picture && picture.startsWith('data:image/png;base64,') && picture.length <= MAX_SNAPSHOT_CHARS ? picture : null);
+      const end = events[events.length - 1];
+      const screens = screensOf(
+        events.map((e) => ({ ...e, picture: fits(e.picture) })),
+        shot ? { ...shot, picture: fits(shot.picture) } : { path: end.path, heading: end.heading, picture: null }
+      );
+      const name = recording.name.trim() || `Flow from ${source.route || source.name}`;
+      const added = recordedNodes({
+        screens,
+        source,
+        name,
+        at: flowPlace(nodesRef.current, source),
+        newId: () => Math.random().toString(36).substring(2, 9),
+        routeOf: (path: string) => (flowGraph ? matchRoute(path, flowGraph.routes) : null),
+      }) as ComponentNode[];
+      setNodes((prev) => [...prev, ...added]);
+      setSelectedNodeId(null);
+      showNodeRef.current = added.map((n) => n.id);
+      setRecording(null);
+      showToast({ message: `Saved “${name}”, ${added.length} screen${added.length === 1 ? '' : 's'}` });
+    } catch (err) {
+      setRecording((r) => r && { ...r, saving: false });
+      showToast({ message: err instanceof Error ? err.message : 'The recording could not be saved', tone: 'error' });
+    }
+  };
+  // The page it was made on is gone: so is the recording.
   useEffect(() => {
-    const id = showNodeRef.current;
-    if (!id || !nodes.some((n) => n.id === id)) return;
+    if (recording && !nodes.some((n) => n.id === recording.nodeId)) setRecording(null);
+  }, [nodes, recording]);
+
+  // Shown once it is on the canvas: its place isn't known to the view before.
+  const showNodeRef = useRef<string | string[] | null>(null);
+  useEffect(() => {
+    const show = showNodeRef.current;
+    if (!show) return;
+    const ids = typeof show === 'string' ? [show] : show;
+    const found = nodes.filter((n) => ids.includes(n.id));
+    if (found.length !== ids.length) return;
     showNodeRef.current = null;
-    fitNode(id);
+    if (typeof show === 'string') return fitNode(show);
+    const bounds = boundsOf(found);
+    if (bounds) applyView(fitView(bounds, viewportSize(), { padding: 48, insets, margin: CANVAS_MARGIN }), true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes]);
 
@@ -405,10 +487,10 @@ const CanvasPage: React.FC = () => {
       prev.map((n) => {
         if (n.id !== id) return n;
         const width = Math.round(
-          clamp(size.width ?? n.width, MIN_NODE_WIDTH, CANVAS_WIDTH - n.x)
+          clamp(size.width ?? n.width, MIN_NODE_WIDTH, canvasSize(prev).canvasWidth - n.x)
         );
         const height = Math.round(
-          clamp(size.height ?? n.height, MIN_NODE_HEIGHT, CANVAS_HEIGHT - n.y)
+          clamp(size.height ?? n.height, MIN_NODE_HEIGHT, canvasSize(prev).canvasHeight - n.y)
         );
         if (width === n.width && height === n.height) return n;
         return { ...n, width, height, updatedAt: Date.now() };
@@ -670,6 +752,9 @@ const CanvasPage: React.FC = () => {
       name: `${node.name} (Copy)`,
       status: 'sketch',
       builtFilePath: undefined,
+      // A copy is a card of its own: not a second screen at the same place in the flow, nor a second choice.
+      recorded: undefined,
+      variants: node.variants?.map(({ chosen: _chosen, sentAt: _sent, ...v }) => v),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -864,7 +949,7 @@ const CanvasPage: React.FC = () => {
   const nudgeSelected = (dx: number, dy: number) => {
     if (!selectedNodeId) return;
     setNodes((prev) =>
-      prev.map((n) => (n.id === selectedNodeId ? { ...n, ...moveFrame(n, { dx, dy, snap: false, limits: FRAME_LIMITS }), updatedAt: Date.now() } : n))
+      prev.map((n) => (n.id === selectedNodeId ? { ...n, ...moveFrame(n, { dx, dy, snap: false, limits: { ...FRAME_LIMITS, ...canvasSize(nodesRef.current) } }), updatedAt: Date.now() } : n))
     );
   };
 
@@ -915,7 +1000,7 @@ const CanvasPage: React.FC = () => {
         prev.map((n) => {
           if (n.id !== dragState.nodeId) return n;
           const start = { ...n, x: dragState.initialNodeX, y: dragState.initialNodeY };
-          return { ...n, ...moveFrame(start, { dx, dy, snap, limits: FRAME_LIMITS }) };
+          return { ...n, ...moveFrame(start, { dx, dy, snap, limits: { ...FRAME_LIMITS, ...canvasSize(dragStartNodesRef.current) } }) };
         })
       );
     }
@@ -937,7 +1022,7 @@ const CanvasPage: React.FC = () => {
         snap,
         // Shift on a corner keeps the frame's starting aspect ratio.
         keepRatio: e.shiftKey,
-        limits: FRAME_LIMITS,
+        limits: { ...FRAME_LIMITS, ...canvasSize(dragStartNodesRef.current) },
       });
 
       setNodesTransient((prev) =>
@@ -1245,15 +1330,15 @@ const CanvasPage: React.FC = () => {
         >
           <div
             style={{
-              width: CANVAS_WIDTH * zoom + CANVAS_MARGIN.left,
-              height: CANVAS_HEIGHT * zoom + CANVAS_MARGIN.top,
+              width: canvas.canvasWidth * zoom + CANVAS_MARGIN.left,
+              height: canvas.canvasHeight * zoom + CANVAS_MARGIN.top,
               paddingLeft: CANVAS_MARGIN.left,
               paddingTop: CANVAS_MARGIN.top,
             }}
             className="relative"
           >
             <div
-              style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, transform: `scale(${zoom})`, transformOrigin: '0 0' }}
+              style={{ width: canvas.canvasWidth, height: canvas.canvasHeight, transform: `scale(${zoom})`, transformOrigin: '0 0' }}
               className="relative"
             >
               <div
@@ -1308,6 +1393,7 @@ const CanvasPage: React.FC = () => {
                   </div>
                 </div>
               )}
+              <FlowArrows nodes={nodes} graph={flowGraph} selectedId={selectedNodeId} zoom={zoom} />
               {nodes.map((node) => (
                 <SketchNode
                   key={node.id}
@@ -1344,6 +1430,10 @@ const CanvasPage: React.FC = () => {
                   isGesturing={isGesturing}
                   isResizing={resizeState.isResizing && resizeState.nodeId === node.id}
                   onFitToContent={handleFitToContent}
+                  recording={recording?.nodeId === node.id}
+                  onRecord={canOpenPages && !recording ? handleRecord : undefined}
+                  onRecorded={handleRecorded}
+                  shotRef={shotRef}
                   agentBadge={agentBadges[node.id] || null}
                   jevAvailable={jevAvailable}
                   onClassify={jevAvailable ? handleClassify : undefined}
@@ -1403,8 +1493,20 @@ const CanvasPage: React.FC = () => {
                 )}
               </div>
             )}
-            {pagesOpen && <PagesPanel onClose={() => setPagesOpen(false)} onOpen={handleOpenPage} opened={new Set(nodes.filter((n) => n.url && n.route).map((n) => n.route!))} />}
+            {pagesOpen && !recording && <PagesPanel onClose={() => setPagesOpen(false)} onOpen={handleOpenPage} opened={new Set(nodes.filter((n) => n.url && n.route).map((n) => n.route!))} />}
             <div className="pointer-events-auto max-w-full">
+              {recording ? (
+                <RecordBar
+                  page={nodes.find((n) => n.id === recording.nodeId)?.name || 'the page'}
+                  screens={recording.screens}
+                  last={recording.last}
+                  name={recording.name}
+                  onName={(name) => setRecording((r) => r && { ...r, name })}
+                  saving={recording.saving}
+                  onSave={() => void handleSaveRecording()}
+                  onDiscard={() => setRecording(null)}
+                />
+              ) : (
               <ActionBar
                 tool={tool}
                 onComment={handleCommentTool}
@@ -1427,6 +1529,7 @@ const CanvasPage: React.FC = () => {
                 onCopy={() => void copyForAgent(nodes)}
                 copied={copied}
               />
+              )}
             </div>
           </div>
         </div>

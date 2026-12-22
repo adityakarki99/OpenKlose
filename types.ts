@@ -52,6 +52,8 @@ export interface ComponentNode {
   state?: string;
   /** Freeform feedback on this sketch — left by the user, read (and clearable) by the agent. */
   comments?: Comment[];
+  /** Set on a screen of a recorded flow (server/recording.js). */
+  recorded?: Recorded;
   /** Other versions of this design, shown as tabs on the card (server/variants.js). */
   variants?: Variant[];
   /** What Jev said this sketch is, once classified (server/classify.js). */
@@ -84,6 +86,30 @@ export interface CommentTriage {
   key?: string;
   model?: string;
   at?: string;
+}
+
+/** Something the user did while recording a flow. */
+export interface RecordedStep {
+  kind: 'click' | 'fill' | 'choose' | 'key';
+  element: SelectedElementInfo;
+  /** What the thing is called: the button's words, the field's label. */
+  label?: string;
+  /** What was typed or chosen. Never a password: those are left out, with `secret` set. */
+  value?: string;
+  secret?: boolean;
+}
+
+export interface Recorded {
+  flow: string;
+  name: string;
+  /** 1-based place in the row. */
+  at: number;
+  /** The address the recording began at. */
+  start: string;
+  /** Everything done to get here from there. */
+  steps: RecordedStep[];
+  /** What was pressed on this screen to get to the next. */
+  leaves?: string;
 }
 
 /** One version of a card's design. Kept or dropped by the user: see server/variants.js. */

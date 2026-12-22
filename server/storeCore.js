@@ -6,6 +6,7 @@
  * so both write the same records. Imports nothing from Node, so it bundles into
  * the canvas.
  */
+import { recordedBrief, recordedProblem } from './recording.js';
 import { commentsProblem, isAgent, isFeedback, threadStatus } from './thread.js';
 import { chosenVariant, variantsProblem } from './variants.js';
 
@@ -97,6 +98,8 @@ export function feedbackOf(projects, { includeResolved = false } = {}) {
           nodeId: node.id,
           nodeName: node.name,
           builtFilePath: node.builtFilePath || null,
+          ...(node.route ? { route: node.route } : {}),
+          ...(node.recorded ? { recorded: recordedBrief(node) } : {}),
           commentId: comment.id,
           text: comment.text,
           createdAt: comment.createdAt,
@@ -268,7 +271,7 @@ export function liveNodeProblem(node) {
   if (flow) return flow;
   const said = commentsProblem(node.comments) || variantsProblem(node.variants);
   if (said) return said;
-  const mapFields = mapFieldsProblem(node);
+  const mapFields = mapFieldsProblem(node) || recordedProblem(node.recorded);
   if (mapFields) return mapFields;
   if (node.url !== undefined && node.url !== null && !isAllowedLiveUrl(node.url)) {
     return `Live card url must be http(s) on localhost, 127.0.0.1, [::1] or *.localhost, with no credentials: ${JSON.stringify(node.url)}`;

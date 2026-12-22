@@ -51,10 +51,11 @@
   document.addEventListener('securitypolicyviolation', (e) => {
     if (e.effectiveDirective === 'connect-src' || e.effectiveDirective === 'form-action') report({ method: e.effectiveDirective === 'form-action' ? 'FORM' : 'CONNECT', url: e.blockedURI });
   });
-  // A link out of the app stays where it is: the card would show someone else's page, or nothing.
+  // A link out of the app stays where it is: the card would show someone else's page, or nothing,
+  // and mailto: or tel: would start the user's own mail or phone app.
   document.addEventListener('click', (e) => {
     const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
-    if (!link || e.defaultPrevented || !/^https?:$/.test(link.protocol) || own.has(link.origin)) return;
+    if (!link || e.defaultPrevented || /^(blob|data|javascript|about):$/.test(link.protocol) || own.has(link.origin)) return;
     e.preventDefault();
     report({ method: 'LINK', url: link.href });
   });

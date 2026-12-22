@@ -117,3 +117,43 @@ export async function listPages(): Promise<{ base: string | null; pages: AppPage
   if (!res.ok) throw new Error(`Could not read the app's pages (${res.status})`);
   return res.json();
 }
+
+export interface FlowLink {
+  from: string;
+  to: string;
+  /** What is pressed, when the source says. */
+  label: string;
+  how: 'link' | 'form' | 'redirect';
+  file: string;
+  line?: number;
+  /** One that nearly every page has. */
+  menu?: boolean;
+}
+
+/** How the app's pages lead to each other (server/flowGraph.js). */
+export interface FlowGraph {
+  routes: string[];
+  links: FlowLink[];
+  unread: string[];
+}
+
+/** Read when `wanted`, and again when the window comes back to the front: the code may have changed meanwhile. */
+export function useFlowGraph(wanted: boolean): FlowGraph | null {
+  const [graph, setGraph] = useState<FlowGraph | null>(null);
+  useEffect(() => {
+    if (!wanted || STATIC || currentShare()) return;
+    let live = true;
+    const load = () =>
+      fetch(`${API_BASE}/flow-graph`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((next) => live && next && setGraph(next))
+        .catch(() => {});
+    void load();
+    window.addEventListener('focus', load);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [wanted]);
+  return graph;
+}

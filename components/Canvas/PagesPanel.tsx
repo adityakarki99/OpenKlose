@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Copy, Check, Loader2, Play, RotateCcw, Square, X } from 'lucide-react';
 import { AppPage, listPages, resetStage, stageRequests, StageRequest, startStage, stopStage, useStage } from '../../services/stageService';
+import { matchRoute } from '../../server/links.js';
 import { missingText } from '../../lib/stageText.js';
 
 interface PagesPanelProps {
@@ -159,7 +160,7 @@ export const PagesPanel: React.FC<PagesPanelProps> = ({ onClose, onOpen, opened 
           <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {typed && (
               <li>
-                <button type="button" onClick={() => open(typed.split('?')[0], '', typed)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[15px] text-app-primary hover:bg-app-surface-soft">
+                <button type="button" onClick={() => open(matchRoute(typed.split(/[?#]/)[0], data.pages.map((p) => p.route)) ?? typed.split(/[?#]/)[0], '', typed)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[15px] text-app-primary hover:bg-app-surface-soft">
                   Open <span className="min-w-0 truncate font-mono text-[13px]">{typed}</span>
                 </button>
               </li>

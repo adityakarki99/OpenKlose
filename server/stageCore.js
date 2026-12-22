@@ -285,7 +285,8 @@ function fits(key, { method, origin, pathname, search }) {
 }
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const newId = () => globalThis.crypto.randomUUID();
+/** A new record's id, shaped like a UUID: an app may check that. Made without `crypto`, which Node 18 keeps to itself; nothing here is a secret. */
+const newId = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 const jsonReply = (status, body) => ({ status, headers: { 'content-type': 'application/json; charset=utf-8' }, body: body === undefined ? '' : JSON.stringify(body) });
 
 /** A request against a small list of records, the way most JSON APIs behave. */

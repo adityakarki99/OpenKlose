@@ -24,6 +24,7 @@ import { classifyProject, lintNode, triageProject } from './insights.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, loadHarnessConfig, pendingSketches, readAllProjects, readRegistryKeys, settlePages, syncRegistry } from './harness.js';
 import { StageError, loadStage, resetStage, stageInfo, stageRequests, startStage, stopStage } from './stage.js';
 import { routeParams, worldName } from './stageCore.js';
+import { withVariants } from './variants.js';
 import { defaultDevServer, detectRouters, discoverRoutes, fillRoute, harnessPathOf } from './routes.js';
 import { HARNESS_SETTINGS, SKETCH_SETTINGS, harnessSetting, sketchSetting, writeSettings } from './settings.js';
 
@@ -275,7 +276,7 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
     if (parts[0] === 'harness' && parts[1] === 'accept' && parts.length === 2 && req.method === 'POST') {
       const { nodeId } = await readBody(req);
       const projects = await readAllProjects(store, root);
-      const nodes = projects.flatMap((p) => p.nodes || []).filter((n) => n.id === nodeId);
+      const nodes = projects.flatMap((p) => withVariants(p.nodes)).filter((n) => n.id === nodeId);
       if (typeof nodeId !== 'string' || !nodes.length) throw new HttpError(`No sketch ${JSON.stringify(nodeId)} in this repo`, 404, 'NODE_NOT_FOUND');
       try {
         await acceptPendingSketches(root, nodes, projects);
@@ -348,7 +349,8 @@ export function createKloseServer({ cwd = process.cwd(), publicDir, version = nu
     if (only('feedback') && req.method === 'GET') {
       const projectId = url.searchParams.get('project') || undefined;
       const feedback = await store.listFeedback(root, { projectId, includeResolved: url.searchParams.get('all') === '1' });
-      sendJson(res, 200, { count: feedback.length, feedback });
+      const chosen = await store.listChosen(root, { projectId });
+      sendJson(res, 200, { count: feedback.length, feedback, ...(chosen.length ? { chosen } : {}) });
       return true;
     }
     // Ask Jev what each open comment asks for and how much work it is.

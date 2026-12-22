@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getProject, listProjects, setSavedToRepo } from './store.js';
+import { isAgent, isFeedback } from './thread.js';
 
 /**
  * Saves a project's sketches into the repo as real files: one `.tsx` per
@@ -79,12 +80,12 @@ function contextBlock(project) {
 
 function commentsBlock(node) {
   // Resolved comments are done; the README only carries what's still open.
-  const comments = (node.comments || []).filter((c) => !c.resolvedAt);
+  const comments = (node.comments || []).filter((c) => !c.resolvedAt && isFeedback(c));
   if (!comments.length) return '';
   const items = comments.map((c, i) => {
     const el = c.element;
     const label = el ? [el.tagName || el.tag, el.text].filter(Boolean).join(' ') : '';
-    return `${i + 1}. ${c.text}${label ? ` _(on \`${label}\`)_` : ''}`;
+    return `${i + 1}. ${c.text}${label ? ` _(on \`${label}\`)_` : ''}${(c.replies || []).map((r) => `\n   - ${isAgent(r) ? 'Agent' : 'User'}: ${r.text}`).join('')}`;
   });
   return `**Pending feedback**\n\n${items.join('\n')}\n\n`;
 }
@@ -113,6 +114,7 @@ export function renderReadme(project, files) {
     md += meta.join(' · ') + '\n\n';
     if (n.description) md += `${n.description.trim()}\n\n`;
     md += section('Notes', n.notes);
+    if (n.variants?.length) md += `**Other versions**\n\n${n.variants.map((v, i) => `- ${v.name || `Version ${String.fromCharCode(66 + i)}`}${v.chosen ? ' (chosen, to be built)' : ''}${v.note ? `: ${v.note}` : ''}`).join('\n')}\n\n`;
     md += commentsBlock(n);
   });
   return md;

@@ -11,6 +11,7 @@
  * Pure: no filesystem, so the canvas can import it too.
  */
 import { DEFAULT_NODE, FIRST_NODE_AT, MAX_STATE_CHARS, NODE_GAP } from './storeCore.js';
+import { isFeedback } from './thread.js';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isText = (v) => typeof v === 'string' && !!v.trim();
@@ -107,7 +108,7 @@ export function planNodes(plan, { newId, now = Date.now() }) {
 /** True for a frame that belongs to a flow. */
 export const isFlowNode = (node) => Number.isInteger(node?.step) && node.step >= 1;
 
-const openCount = (node) => (node.comments || []).filter((c) => !c.resolvedAt).length;
+const openCount = (node) => (node.comments || []).filter((c) => !c.resolvedAt && isFeedback(c)).length;
 
 /** Why a flow frame can't be built yet, or null when it is ready (or already built). */
 function blockedReason(frame) {

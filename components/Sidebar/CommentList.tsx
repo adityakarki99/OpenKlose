@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Copy, Loader2, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import type { Comment, ComponentNode } from '../../types';
-import { countOpen, describeElement, openComments, resolvedComments, timeAgo, triageSummaryLine } from '../../lib/feedback.js';
+import { countForAgent, countForUser, countOpen, describeElement, isAgent, openComments, resolvedComments, timeAgo, triageSummaryLine } from '../../lib/feedback.js';
+import { isFeedback } from '../../server/thread.js';
+import { variantLetter } from '../../server/variants.js';
 import { prefersReducedMotion } from '../../lib/viewport.js';
 import { CommentActions, CommentMeta } from '../Canvas/CommentSlip';
 import { PinMark } from '../Canvas/CommentPins';
@@ -29,11 +31,12 @@ const Row: React.FC<{
   comment: Comment;
   number: number;
   active: boolean;
+  version?: string;
   onSelect: () => void;
-  onCopy: () => Promise<boolean>;
+  onCopy?: () => Promise<boolean>;
   onResolve: () => void;
   onDelete: () => void;
-}> = ({ comment, number, active, onSelect, ...actions }) => {
+}> = ({ comment, number, active, version, onSelect, ...actions }) => {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -44,9 +47,19 @@ const Row: React.FC<{
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <button type="button" onClick={onSelect} className="flex min-w-0 flex-col gap-0.5 rounded text-left" aria-label={`Show comment ${number} on the canvas`}>
           <span className={`max-w-full truncate text-xs ${comment.element ? 'font-mono font-medium' : ''} text-app-muted`}>
+            {version && <span className="font-sans">Version {version} · </span>}
             {comment.element ? describeElement(comment.element) : 'Whole sketch'}
           </span>
-          <span className="whitespace-pre-wrap text-[15px] leading-snug text-app-primary">{comment.text}</span>
+          <span className="whitespace-pre-wrap text-[15px] leading-snug text-app-primary">
+            {isAgent(comment) && <span className="font-bold">Agent: </span>}
+            {comment.text}
+          </span>
+          {!!comment.replies?.length && (
+            <span className="mt-1 flex flex-col gap-1 text-sm leading-snug text-app-secondary">
+              {comment.replies.length > 1 && <span className="text-xs text-app-muted">{comment.replies.length - 1} earlier {comment.replies.length === 2 ? 'reply' : 'replies'}</span>}
+              <span className="line-clamp-3 whitespace-pre-wrap"><span className="font-bold">{isAgent(comment.replies[comment.replies.length - 1]) ? 'Agent' : 'You'}: </span>{comment.replies[comment.replies.length - 1].text}</span>
+            </span>
+          )}
         </button>
         <CommentMeta comment={comment} />
         <span className="-ml-1.5 flex flex-col">
@@ -82,6 +95,7 @@ export const CommentList: React.FC<CommentListProps> = ({ top, nodes, selectedNo
   const [showResolved, setShowResolved] = useState(false);
   const [triaging, setTriaging] = useState(false);
   const total = countOpen(nodes);
+  const waiting = countForUser(nodes);
   const groups = nodes.filter((n) => openComments(n.comments).length > 0);
   const resolved = nodes.flatMap((node) => resolvedComments(node.comments).map((comment) => ({ node, comment })));
   const triageLine = triageSummaryLine(nodes);
@@ -110,7 +124,7 @@ export const CommentList: React.FC<CommentListProps> = ({ top, nodes, selectedNo
     >
       <header className="flex items-center gap-2 border-b-[1.5px] border-app-border py-2.5 pl-4 pr-2">
         <h2 className="flex-1 text-lg font-bold text-app-primary">
-          Comments <span className="ml-1 text-sm font-medium text-app-muted">{total} open</span>
+          Comments <span className="ml-1 text-sm font-medium text-app-muted">{total} open{waiting ? `, ${waiting} for you` : ''}</span>
         </h2>
         {onTriage && (
           <button type="button" onClick={runTriage} disabled={total === 0 || triaging} className="btn-quiet" title="Ask Jev what each open comment asks for and how much work it is (one request per sketch; sends the comments' text)">
@@ -136,7 +150,7 @@ export const CommentList: React.FC<CommentListProps> = ({ top, nodes, selectedNo
                   {node.name || 'Untitled sketch'}
                 </button>
               </h3>
-              <button type="button" onClick={() => void onCopy(node)} className="btn-icon" aria-label={`Copy the comments on ${node.name || 'Untitled sketch'} for the agent`} title="Copy just this sketch's comments for the agent">
+              <button type="button" disabled={!countForAgent([node])} onClick={() => void onCopy(node)} className="btn-icon" aria-label={`Copy the comments on ${node.name || 'Untitled sketch'} for the agent`} title="Copy just this sketch's comments for the agent">
                 <Copy size={15} />
               </button>
             </div>
@@ -148,7 +162,8 @@ export const CommentList: React.FC<CommentListProps> = ({ top, nodes, selectedNo
                   number={index + 1}
                   active={activeCommentId === comment.id}
                   onSelect={() => onSelectComment(node.id, comment.id)}
-                  onCopy={() => onCopy(node, comment.id)}
+                  version={comment.variant ? variantLetter(node, comment.variant) : undefined}
+                  onCopy={isFeedback(comment) ? () => onCopy(node, comment.id) : undefined}
                   onResolve={() => onSetResolved(node.id, comment.id, true)}
                   onDelete={() => onDeleteComment(node.id, comment.id)}
                 />

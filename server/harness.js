@@ -24,6 +24,7 @@ import { nextDevServer, nextHarnessDir, nextOwnLayout, nextPageExtension, nextRo
 import { mapRelativeImports } from './sketchImports.js';
 import { harnessSetting, sketchSetting } from './settings.js';
 import { acceptSketches, isTrusted, readTrust } from './sketchTrust.js';
+import { withVariants } from './variants.js';
 
 export const HARNESS_COMPONENT_FILE = 'klose.harness.tsx';
 
@@ -257,7 +258,7 @@ export async function syncSketches(root, projects, config) {
   const blocked = {};
   const keep = new Set();
   for (const project of on ? projects : []) {
-    for (const node of project.nodes || []) {
+    for (const node of withVariants(project.nodes)) {
       const file = sketchFile(config, node);
       if (!file || keep.has(file) || !safeExport(node.exportName || 'default')) continue;
       const body = sketchSource(node, config);
@@ -303,7 +304,7 @@ export async function pendingSketches(root, projects, config) {
   const trust = await readTrust(root);
   const pending = [];
   for (const project of projects) {
-    for (const node of project.nodes || []) {
+    for (const node of withVariants(project.nodes)) {
       const file = sketchFile(config, node);
       if (!file || isTrusted(trust, node)) continue;
       if ((await readOrNull(path.join(root, file))) !== generated(sketchSource(node, config))) pending.push(node.id);
@@ -365,7 +366,7 @@ export async function settlePages(root, pages) {
 export function blockedCards(projects, config, blocked) {
   const cards = {};
   for (const project of projects) {
-    for (const node of project.nodes || []) {
+    for (const node of withVariants(project.nodes)) {
       const why = blocked[harnessKey(config, node)];
       if (why) cards[node.id] = why;
     }
@@ -402,7 +403,7 @@ export function scheduleRegistrySync(root, listProjects) {
       const projects = await listProjects();
       const { blocked } = await syncRegistry(root, projects);
       const config = Object.keys(blocked).length ? await loadHarnessConfig(root) : null;
-      problems = config ? projects.flatMap((p) => p.nodes || []).flatMap((n) => (blocked[harnessKey(config, n)] ? [{ id: n.id, name: n.name, problem: blocked[harnessKey(config, n)] }] : [])) : [];
+      problems = config ? projects.flatMap((p) => withVariants(p.nodes)).flatMap((n) => (blocked[harnessKey(config, n)] ? [{ id: n.id, name: n.name, problem: blocked[harnessKey(config, n)] }] : [])) : [];
     })
     .catch(() => {
       pending.delete(root);

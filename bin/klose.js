@@ -82,6 +82,10 @@ Canvas data
   project       List, create, read and edit projects and their sketches
   feedback      Read pending comments as JSON
   resolve       Mark comments as addressed, so the canvas shows them done
+  comment       Leave a comment of your own on a sketch or an element of it,
+                or answer one of the user's
+  variant       Put other versions of a design on the same card, as tabs the
+                user flips through and picks from
   flow          Lay a whole user flow out, every step and state, and build
                 only the frames the user approved
   share         Put a project at a link the user can open anywhere, for when
@@ -382,7 +386,13 @@ exact stylesheet the sandbox receives.`,
   feedback: `Usage: klose feedback [--project=<id>] [--all] [--triage [--force]]
 
 Prints open comments as structured JSON. Each has a status: "new" (the user
-hasn't copied it for an agent yet) or "sent". --all includes resolved ones.
+hasn't copied it for an agent yet), "sent", or "agent" (you answered last and
+it waits on the user). "replies" is the conversation under it. A comment you
+left yourself only shows once the user has answered it. --all includes the
+rest, and resolved ones.
+
+"chosen" lists versions of a real page or component the user picked for you to
+build (see "klose help variant").
 
 --triage first asks Jev (TypeSafe AI; needs TYPESAFE_API_KEY) what each open
 comment asks for — kind: copy, visual, layout, behaviour or scope — and how
@@ -397,6 +407,41 @@ Marks comments on a sketch as addressed. With no comment ids, resolves every
 open comment on that sketch. The canvas shows them as resolved (the user can
 reopen one), and they drop out of "klose feedback" and out of what the canvas
 copies for the agent. --note is shown to the user next to each comment.`,
+  comment: `Usage: klose comment add <projectId> <nodeId> "<text>" [--on="<its text>"] [--tag=<tag>] [--variant=<id>]
+       klose comment reply <projectId> <nodeId> <commentId> "<text>"
+
+Speaks to the user on the canvas, where the thing is. "add" pins a comment:
+say what you changed and why, or ask what you need to know. --on pins it to
+the element with exactly that text (add --tag=button when several share it);
+without it the comment is about the whole sketch. --variant puts it on one
+version of the design (see "klose help variant").
+
+"reply" answers a comment without resolving it, for a question. The user can
+answer yours right there; their answer comes back in "klose feedback" with the
+whole conversation. Prints the comment as JSON.`,
+  variant: `Usage: klose variant add <projectId> <nodeId> <json|@file.json>
+       klose variant list <projectId> [<nodeId>]
+       klose variant update <projectId> <nodeId> <variantId> <json|@file.json>
+       klose variant remove <projectId> <nodeId> <variantId...>
+       klose variant keep <projectId> <nodeId> <variantId|original>
+       klose variant built <projectId> <nodeId>
+
+Versions of one design on the same card. The card keeps its original as tab A;
+each version is a tab beside it. The user flips through them, comments on any
+of them, and keeps one.
+
+  add       One version or a list: { "name": "Denser rows", "note": "What is
+            different and why", "code": "…", "exportName": "…" }. The code
+            follows the same rules as a sketch's. At most 8 on a card.
+  list      The versions waiting to be built because the user picked them, or
+            every version on one card (with their code).
+  update    Rewrites a version, after a comment on it.
+  keep      Only when the user told you which one: on the canvas they do this
+            themselves. On a sketch it becomes the sketch and the others go.
+            On a built card or a live page it is marked as chosen, for you to
+            build into the real files.
+  built     Say this once the chosen version is in the real files: the tabs go
+            and the card shows the real thing.`,
   flow: `Usage: klose flow create "<name>" <json|@plan.json> [--json]
        klose flow status <project> [--json]
        klose flow approve <project> <nodeId|step:state>... | --all [--json]
@@ -1934,7 +1979,8 @@ async function cmdFeedback(args) {
   const feedback = await store.listFeedback(root, { projectId, includeResolved: hasFlag(args, '--all') });
   // JSON is the default: this command is primarily an agent integration
   // surface, and stable structured output is safer than parsing prose.
-  return printJson({ count: feedback.length, feedback });
+  const chosen = await store.listChosen(root, { projectId });
+  return printJson({ count: feedback.length, feedback, ...(chosen.length ? { chosen } : {}) });
 }
 
 async function cmdResolve(args) {
@@ -1944,6 +1990,62 @@ async function cmdResolve(args) {
   if (!projectId || !nodeId) fail(`resolve needs a project id and a node id\n\n${COMMAND_HELP.resolve}`);
   const result = await withShare(projectId, () => store.resolveComments(root, projectId, nodeId, commentIds, { note }));
   return printJson(result);
+}
+
+const flagValue = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
+
+async function cmdComment(args) {
+  const [sub, ...rest] = args;
+  const [projectId, nodeId, ...words] = rest.filter((a) => !/^--(on|tag|variant)=/.test(a));
+  if (sub === 'add') {
+    const [text] = words;
+    if (!projectId || !nodeId || !text?.trim() || words.length > 1) fail(`comment add needs a project id, a node id and the text (in quotes)\n\n${COMMAND_HELP.comment}`);
+    const on = flagValue(rest, '--on')?.trim().replace(/\s+/g, ' ');
+    const tagName = flagValue(rest, '--tag')?.toLowerCase();
+    if (tagName && !on) fail('--tag goes with --on="<the element\'s text>"');
+    // A clicked element keeps the first 100 characters of its text (lib/elementInfo.js).
+    const element = on ? (tagName ? { text: on.slice(0, 100), tagName } : { text: on }) : undefined;
+    return printJson(await withShare(projectId, () => store.addComment(root, projectId, nodeId, { text: text.trim(), element, variant: flagValue(rest, '--variant') })));
+  }
+  if (sub === 'reply') {
+    const [commentId, text] = words;
+    if (!projectId || !nodeId || !commentId || !text?.trim() || words.length > 2) fail(`comment reply needs a project id, a node id, a comment id and the text (in quotes)\n\n${COMMAND_HELP.comment}`);
+    return printJson(await withShare(projectId, () => store.replyToComment(root, projectId, nodeId, commentId, { text: text.trim() })));
+  }
+  fail(`${sub ? `unknown comment subcommand "${sub}"` : 'missing comment subcommand'}\n\n${COMMAND_HELP.comment}`);
+}
+
+async function cmdVariant(args) {
+  const [sub, projectId, nodeId, ...rest] = args.filter((a) => a !== '--json');
+  const usage = () => fail(`${sub ? `klose variant ${sub} is missing something` : 'missing variant subcommand'}\n\n${COMMAND_HELP.variant}`);
+  if (!['add', 'list', 'update', 'remove', 'keep', 'built'].includes(sub)) fail(`${sub ? `unknown variant subcommand "${sub}"` : 'missing variant subcommand'}\n\n${COMMAND_HELP.variant}`);
+  if (!projectId || (sub !== 'list' && !nodeId)) usage();
+  if (sub === 'list') {
+    await syncShared(projectId);
+    if (!nodeId) return printJson({ chosen: await store.listChosen(root, { projectId }) });
+    const node = (await store.getProject(root, projectId)).nodes?.find((n) => n.id === nodeId);
+    if (!node) fail(`no sketch ${JSON.stringify(nodeId)} in that project`);
+    return printJson({ variants: node.variants || [] });
+  }
+  if (sub === 'add') {
+    if (!rest[0]) usage();
+    const given = await parseJsonArg(rest[0]);
+    const list = Array.isArray(given) ? given : [given];
+    if (!list.length || !list.every((v) => v && typeof v === 'object' && typeof v.code === 'string' && v.code.trim())) fail('every variant needs "code"');
+    return printJson(await withShare(projectId, () => store.addVariants(root, projectId, nodeId, list)));
+  }
+  if (sub === 'update') {
+    if (!rest[1]) usage();
+    const updates = await parseJsonArg(rest[1]);
+    return printJson(await withShare(projectId, () => store.updateVariant(root, projectId, nodeId, rest[0], updates)));
+  }
+  if (sub === 'remove') {
+    if (!rest.length) usage();
+    return printJson(await withShare(projectId, () => store.removeVariants(root, projectId, nodeId, rest)));
+  }
+  if (sub === 'built') return printJson(await withShare(projectId, () => store.markVariantBuilt(root, projectId, nodeId)));
+  if (!rest[0]) usage();
+  return printJson(await withShare(projectId, () => store.chooseVariant(root, projectId, nodeId, rest[0] === 'original' ? null : rest[0])));
 }
 
 // ------------------------------------------------------------------ flow
@@ -2153,6 +2255,8 @@ const COMMANDS = {
   map: cmdMap,
   feedback: cmdFeedback,
   resolve: cmdResolve,
+  comment: cmdComment,
+  variant: cmdVariant,
   flow: cmdFlow,
   share: cmdShare,
   stage: cmdStage,

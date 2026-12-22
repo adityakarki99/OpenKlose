@@ -65,13 +65,34 @@ function mergeFields(base, local, incoming, skip = new Set()) {
   return { record, conflict };
 }
 
+const COMMENT_SKIP = new Set(['replies']);
+
+/** One comment both sides have, with every reply either side added. */
+function mergeComment(base, local, incoming) {
+  const { record, conflict } = mergeFields(base, local, incoming, COMMENT_SKIP);
+  if (!local.replies && !incoming.replies) return { record, conflict };
+  const replies = mergeById({ base: base?.replies || [], local: local.replies || [], incoming: incoming.replies || [] }, mergeFields);
+  record.replies = replies.nodes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  // Resolved by one side while the user answered on the other: the answer hasn't been read yet.
+  if (record.resolvedAt && !base?.resolvedAt) {
+    const resolver = incoming.resolvedAt ? incoming : local;
+    const seen = new Set((resolver.replies || []).map((r) => r.id));
+    if (record.replies.some((r) => r.by !== 'agent' && !seen.has(r.id))) {
+      delete record.resolvedAt;
+      delete record.resolution;
+    }
+  }
+  if (!record.replies.length) delete record.replies;
+  return { record, conflict: conflict || replies.kept.length > 0 };
+}
+
 /** Comments by id: every one either side added, each merged by field; one deleted here stays deleted. */
 function mergeComments(base = [], local = [], incoming = []) {
-  const { nodes, kept } = mergeById({ base, local, incoming }, mergeFields);
+  const { nodes, kept } = mergeById({ base, local, incoming }, mergeComment);
   return { comments: nodes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)), conflict: kept.length > 0 };
 }
 
-const NODE_SKIP = new Set(['comments', 'updatedAt']);
+const NODE_SKIP = new Set(['comments', 'variants', 'updatedAt']);
 
 /** One sketch both sides have. */
 function mergeNode(base, local, incoming) {
@@ -82,6 +103,13 @@ function mergeNode(base, local, incoming) {
     node.comments = merged.comments;
     commentConflict = merged.conflict;
   }
+  let variantConflict = false;
+  if (local.variants || incoming.variants) {
+    const merged = mergeById({ base: base?.variants || [], local: local.variants || [], incoming: incoming.variants || [] }, mergeFields);
+    if (merged.nodes.length) node.variants = merged.nodes;
+    else delete node.variants;
+    variantConflict = merged.kept.length > 0;
+  }
   const updatedAt = Math.max(local.updatedAt || 0, incoming.updatedAt || 0);
   if (updatedAt) node.updatedAt = updatedAt;
   // An approval is of the code its side was looking at: when the code came
@@ -90,7 +118,7 @@ function mergeNode(base, local, incoming) {
     const approver = same(local.approval, base?.approval) ? incoming : local;
     if (!same(approver.code, node.code)) delete node.approval;
   }
-  return { record: node, conflict: conflict || commentConflict };
+  return { record: node, conflict: conflict || commentConflict || variantConflict };
 }
 
 /**

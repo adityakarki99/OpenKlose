@@ -174,7 +174,7 @@ export function mergeShared({ base, local, incoming }) {
       let hash = 2166136261;
       for (const char of JSON.stringify(theirs.code ?? null)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
       const id = `${node.id}-conflict-${(hash >>> 0).toString(16)}`;
-      if (!nodes.some(n => n.id === id)) conflicts.push({ ...theirs, id, name: `${theirs.name || 'Sketch'} (conflict copy)`, x: (node.x || 0) + (node.width || 480) + 80, notes: `Concurrent code edit preserved from another session. Compare with ${node.name || node.id}.`, comments: [] });
+      if (!nodes.some(n => n.id === id)) conflicts.push({ ...theirs, id, name: `${theirs.name || 'Sketch'} (conflict copy)`, x: (node.x || 0) + (node.width || 480) + 80, notes: `Concurrent code edit preserved from another session. Compare with ${node.name || node.id}.`, comments: [], variants: undefined });
     }
   }
 

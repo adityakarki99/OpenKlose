@@ -19,6 +19,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { HARNESS_CONFIG_FILE } from './harnessCore.js';
+import { withVariants } from './variants.js';
 
 /** How many refused versions of one sketch are remembered. */
 const MAX_FOREIGN = 20;
@@ -84,10 +85,10 @@ const inUse = (root) => existsSync(path.join(root, HARNESS_CONFIG_FILE));
  */
 export async function noteLocalWrite(root, before, after) {
   if (!inUse(root)) return;
-  const was = new Map((before || []).filter(Boolean).map((n) => [n.id, n]));
+  const was = new Map(withVariants((before || []).filter(Boolean)).map((n) => [n.id, n]));
   const trust = await readTrust(root);
   let changed = false;
-  for (const node of after || []) {
+  for (const node of withVariants(after)) {
     if (!hasCode(node)) continue;
     const prev = was.get(node.id);
     if (prev && prev.code === node.code) continue;
@@ -109,7 +110,7 @@ export async function noteForeignWrite(root, nodes) {
   if (!inUse(root)) return;
   const trust = await readTrust(root);
   let changed = false;
-  for (const node of nodes || []) {
+  for (const node of withVariants(nodes)) {
     if (!hasCode(node)) continue;
     const hash = codeHash(node.code);
     const entry = trust.nodes[node.id] || {};

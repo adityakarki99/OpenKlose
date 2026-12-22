@@ -16,7 +16,7 @@ import {
   MIN_NODE_HEIGHT,
   DEFAULT_PROJECT_CONTEXT,
 } from '../constants';
-import SketchNode, { canStyleSketch } from '../components/Canvas/SketchNode';
+import SketchNode, { canStyleSketch, drawnNode, versionOf } from '../components/Canvas/SketchNode';
 import { ActionBar, Tool } from '../components/Canvas/ActionBar';
 import type { SlipView } from '../components/Canvas/Slip';
 import ZoomControl from '../components/Canvas/ZoomControl';
@@ -31,8 +31,10 @@ import { Check, Copy, Loader2, X } from 'lucide-react';
 import { clamp, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
 import { boundsOf, CANVAS_MARGIN, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
-import { buildFeedbackText, commentsToSend, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
+import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
+import { withReply } from '../server/thread.js';
+import { isReal, keepVariant, variantLetter } from '../server/variants.js';
 import { placeNode, settleApproval } from '../server/storeCore.js';
 import { STATIC } from '../lib/mode';
 import { currentShare } from '../lib/shareSession';
@@ -148,6 +150,9 @@ const CanvasPage: React.FC = () => {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // The comment being read, opened from its pin or from the list.
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
+  // Which version of its design each card shows. Only looking: nothing is saved until one is kept.
+  const [views, setViews] = useState<Record<string, string | null>>({});
+  const drawn = (node: ComponentNode) => drawnNode(node, views[node.id] ?? null);
   const [copied, setCopied] = useState(false);
   const canOpenPages = !STATIC && !currentShare();
   const [pagesOpen, setPagesOpen] = useState(false);
@@ -247,7 +252,7 @@ const CanvasPage: React.FC = () => {
   const [canvasDrag, setCanvasDrag] = useState<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
-  const styleBlocked = (selectedNode ? canStyleSketch(selectedNode) : nodes.some(canStyleSketch))
+  const styleBlocked = (selectedNode ? canStyleSketch(drawn(selectedNode)) : nodes.some((n) => canStyleSketch(drawn(n))))
     ? null
     : selectedNode
       ? "Only a sketch's own code can be styled here, and this one isn't drawn from it"
@@ -380,9 +385,10 @@ const CanvasPage: React.FC = () => {
   // A style change is saved at once, not after the autosave pause: a sketch
   // drawn by the dev server only shows it once its file is rewritten.
   const saveStyleRef = useRef(false);
-  const handleStyleCode = (id: string, code: string) => {
+  const handleStyleCode = (id: string, code: string, variantId: string | null) => {
     saveStyleRef.current = true;
-    handleUpdateNode(id, { code });
+    const node = nodesRef.current.find((n) => n.id === id);
+    handleUpdateNode(id, variantId ? { variants: node?.variants?.map((v) => (v.id === variantId ? { ...v, code } : v)) } : { code });
   };
   useEffect(() => {
     if (!saveStyleRef.current) return;
@@ -440,12 +446,13 @@ const CanvasPage: React.FC = () => {
     setPicked(null);
   };
 
-  const handleAddComment = (nodeId: string, text: string, element: SelectedElementInfo | null) => {
+  const handleAddComment = (nodeId: string, text: string, element: SelectedElementInfo | null, variantId: string | null) => {
     const comment: Comment = {
       id: Math.random().toString(36).substring(7),
       text,
       createdAt: Date.now(),
       ...(element ? { element } : {}),
+      ...(variantId ? { variant: variantId } : {}),
     };
     setNodes((prev) =>
       prev.map((n) => (n.id === nodeId ? { ...n, comments: [...(n.comments || []), comment], updatedAt: Date.now() } : n))
@@ -453,6 +460,44 @@ const CanvasPage: React.FC = () => {
     setDrafts((prev) => ({ ...prev, [nodeId]: '' }));
     setPicked(null);
     setComposingId(null);
+  };
+
+  const handleReply = (nodeId: string, commentId: string, text: string) => {
+    const now = Date.now();
+    const reply = { id: Math.random().toString(36).substring(7), text, by: 'user' as const, createdAt: now };
+    setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, comments: n.comments?.map((c) => (c.id === commentId ? withReply(c, reply) : c)), updatedAt: now } : n)));
+    setDrafts((prev) => ({ ...prev, [commentId]: '' }));
+  };
+
+  /** Another version of a card's design comes up; what was pointed at was in the last one. */
+  const handleView = (nodeId: string, variantId: string | null) => {
+    setSelectedNodeId(nodeId);
+    setPicked(null);
+    setActiveComment(null);
+    setViews((prev) => ({ ...prev, [nodeId]: variantId }));
+  };
+
+  /** One version is the one. On a sketch it becomes the sketch; what is already in the repo is for the agent to build. */
+  const handleKeep = (nodeId: string, variantId: string | null) => {
+    const node = nodesRef.current.find((n) => n.id === nodeId);
+    if (!node) return;
+    const name = variantId ? `version ${variantLetter(node, variantId)}` : 'the original';
+    const forAgent = isReal(node) && variantId;
+    setNodes((prev) => prev.map((n) => (n.id === nodeId ? settleApproval(n, keepVariant(n, variantId)) : n)));
+    if (!forAgent) setViews((prev) => ({ ...prev, [nodeId]: null }));
+    setPicked(null);
+    setActiveComment(null);
+    showToast({
+      message: forAgent ? `Picked ${name}. Copy it for your agent to build.` : `Kept ${name}.`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          // Only what keeping changed: anything done since stays.
+          setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, code: node.code, exportName: node.exportName, variants: node.variants, comments: node.comments, approval: node.approval, updatedAt: Date.now() } : n)));
+          setViews((prev) => ({ ...prev, [nodeId]: variantId }));
+        },
+      },
+    });
   };
 
   const handleDeleteComment = (nodeId: string, commentId: string) => {
@@ -500,9 +545,9 @@ const CanvasPage: React.FC = () => {
     setComposingId(tool === 'comment' && !reading ? selectedNodeId : null);
     // Styling needs a sketch drawn from its own code.
     const node = nodesRef.current.find((n) => n.id === selectedNodeId);
-    if (tool === 'style' && node && !canStyleSketch(node)) setTool(null);
+    if (tool === 'style' && node && !canStyleSketch(drawn(node))) setTool(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNodeId]);
+  }, [selectedNodeId, selectedNodeId && views[selectedNodeId]]);
 
   /** Deletes at once, with Undo in a toast rather than a confirm dialog in the way. */
   const handleDeleteNode = (id: string) => {
@@ -1274,6 +1319,12 @@ const CanvasPage: React.FC = () => {
                   draft={drafts[node.id] || ''}
                   onDraftChange={(id, text) => setDrafts((prev) => ({ ...prev, [id]: text }))}
                   activeComment={(activeComment?.nodeId === node.id && node.comments?.find((c) => c.id === activeComment.commentId && !c.resolvedAt)) || null}
+                  replyDraft={(activeComment && drafts[activeComment.commentId]) || ''}
+                  onReplyDraftChange={(commentId, text) => setDrafts((prev) => ({ ...prev, [commentId]: text }))}
+                  onReply={handleReply}
+                  viewing={views[node.id] ?? null}
+                  onView={handleView}
+                  onKeep={handleKeep}
                   slipView={slipViewFor(node)}
                   onPick={handlePick}
                   onAddComment={handleAddComment}
@@ -1368,6 +1419,8 @@ const CanvasPage: React.FC = () => {
                 canUndo={canUndo}
                 canRedo={canRedo}
                 open={countOpen(nodes)}
+                sendable={countForAgent(nodes)}
+                waiting={countForUser(nodes)}
                 fresh={countNew(nodes)}
                 listOpen={listOpen}
                 onToggleList={() => setListOpen(!listOpen)}
@@ -1391,6 +1444,10 @@ const CanvasPage: React.FC = () => {
             setTool(null);
             setComposingId(null);
             setPicked(null);
+            // On the version it is about.
+            const node = nodes.find((n) => n.id === nodeId);
+            const comment = node?.comments?.find((c) => c.id === commentId);
+            if (node && comment) setViews((prev) => ({ ...prev, [nodeId]: versionOf(node, comment) }));
             setActiveComment({ nodeId, commentId });
           }}
           onSelectNode={handleSelectFromList}

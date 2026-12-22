@@ -52,6 +52,8 @@ export interface ComponentNode {
   state?: string;
   /** Freeform feedback on this sketch — left by the user, read (and clearable) by the agent. */
   comments?: Comment[];
+  /** Other versions of this design, shown as tabs on the card (server/variants.js). */
+  variants?: Variant[];
   /** What Jev said this sketch is, once classified (server/classify.js). */
   classification?: SketchClassification;
 }
@@ -84,10 +86,39 @@ export interface CommentTriage {
   at?: string;
 }
 
+/** One version of a card's design. Kept or dropped by the user: see server/variants.js. */
+export interface Variant {
+  id: string;
+  name?: string;
+  /** What is different about it, and why. */
+  note?: string;
+  code: string;
+  exportName?: string;
+  by?: 'agent' | 'user';
+  createdAt: number;
+  /** On a built card or a live page: the user picked this one, for the agent to build. */
+  chosen?: boolean;
+  /** When the canvas told the agent so. */
+  sentAt?: number;
+}
+
+export interface Reply {
+  id: string;
+  text: string;
+  by?: 'agent' | 'user';
+  createdAt: number;
+}
+
 export interface Comment {
   id: string;
   text: string;
   createdAt: number;
+  /** Who left it. Absent: the user. */
+  by?: 'agent' | 'user';
+  /** The conversation under it (server/thread.js says whose turn it is). */
+  replies?: Reply[];
+  /** The version of the design it is about; absent for the original. */
+  variant?: string;
   /** When set, this comment targets a specific element inside the sketch's live preview. */
   element?: SelectedElementInfo;
   /** When the canvas last copied this comment for the agent. Unset = new. */

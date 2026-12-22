@@ -377,7 +377,12 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
 
   const worldFor = (at) => {
     const key = `${at.world}|${at.state}`;
-    if (!worlds.has(key)) worlds.set(key, { ...createWorld(scenarioOf(stage, at.state), handlers), cookies: new Map(), epoch: `${epoch}-${++made}` });
+    if (!worlds.has(key)) {
+      const scenario = scenarioOf(stage, at.state);
+      // The login is there from the first request on: a page drawn on the server is asked for before any script has run.
+      const cookies = new Map(Object.entries(scenario.cookies).map(([k, v]) => [k, encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))]));
+      worlds.set(key, { ...createWorld(scenario, handlers), cookies, epoch: `${epoch}-${++made}` });
+    }
     if (worlds.size > 200) worlds.delete(worlds.keys().next().value);
     return worlds.get(key);
   };
@@ -515,7 +520,12 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     const headers = { ...req.headers, 'accept-encoding': 'identity', 'x-klose-world': `${at.world}|${at.state}` };
     for (const h of HOP) delete headers[h];
     if (buffer.length || req.headers['content-length']) headers['content-length'] = String(buffer.length);
-    const cookies = new Map([...[...world.cookies].map(([k, v]) => [k, `${k}=${v}`]), ...cookiePairs(req.headers.cookie)]);
+    // stagePage.js leaves a mark once a browser's own cookies are this world's: from then on they count
+    // alone, so one the page takes away is gone. Before that, or after a reset, the world's do.
+    const sent = cookiePairs(req.headers.cookie);
+    const mark = sent.get('__klose');
+    sent.delete('__klose');
+    const cookies = mark === `__klose=${world.epoch}` ? sent : new Map([...[...world.cookies].map(([k, v]) => [k, `${k}=${v}`]), ...(mark ? [] : sent)]);
     if (cookies.size) headers.cookie = [...cookies.values()].join('; ');
     else delete headers.cookie;
     // What the app asks of itself from a page: worth showing. Its own files are not.

@@ -63,19 +63,21 @@
   // The app sits in a frame of another site, where a browser only keeps cookies that say they may be there.
   const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
   const setCookie = (value) => cookie.set.call(document, `${String(value).replace(/;\s*(samesite|domain)=[^;]*/gi, '').replace(/;\s*(secure|partitioned)\b/gi, '')}; SameSite=None; Secure; Partitioned`);
-  Object.defineProperty(document, 'cookie', { configurable: true, get: () => cookie.get.call(document), set: setCookie });
+  const cookies = () => cookie.get.call(document).split('; ').filter((c) => c && !c.startsWith('__klose='));
+  Object.defineProperty(document, 'cookie', { configurable: true, get: () => cookies().join('; '), set: setCookie });
 
   // A world starts from what stage.json says, once, and again after a reset.
   try {
     if (localStorage.getItem('__klose_world') !== stage.epoch) {
       localStorage.clear();
       sessionStorage.clear();
-      for (const pair of document.cookie.split('; ')) if (pair) setCookie(`${pair.split('=')[0]}=; path=/; max-age=0`);
+      for (const pair of cookies()) setCookie(`${pair.split('=')[0]}=; path=/; max-age=0`);
       indexedDB.databases?.().then((all) => all.forEach((db) => indexedDB.deleteDatabase(db.name))).catch(() => {});
       const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
       for (const [k, v] of Object.entries(stage.localStorage)) localStorage.setItem(k, text(v));
       for (const [k, v] of Object.entries(stage.sessionStorage)) sessionStorage.setItem(k, text(v));
       for (const [k, v] of Object.entries(stage.cookies)) setCookie(`${k}=${encodeURIComponent(text(v))}; path=/`);
+      setCookie(`__klose=${stage.epoch}; path=/`);
       localStorage.setItem('__klose_world', stage.epoch);
     }
   } catch {

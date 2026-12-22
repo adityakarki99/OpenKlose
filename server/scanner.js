@@ -25,13 +25,18 @@ const MAX_FILES = 6000;
 const CACHE_TTL_MS = 4000;
 
 // export default function Name(   |   export function Name(
-const RE_FUNC = /^\s*export\s+(default\s+)?function\s+([A-Z][A-Za-z0-9_]*)\s*[<(]/;
+const RE_FUNC = /^\s*export\s+(default\s+)?(?:async\s+)?function\s+([A-Z][A-Za-z0-9_]*)\s*[<(]/;
 // export const Name = ...   |   export const Name: React.FC = ...
 const RE_CONST = /^\s*export\s+const\s+([A-Z][A-Za-z0-9_]*)\s*[:=]/;
 // export default class Name  |  export class Name
 const RE_CLASS = /^\s*export\s+(default\s+)?class\s+([A-Z][A-Za-z0-9_]*)([^{]*)/;
 // export default Name;   (default export of an identifier declared elsewhere)
 const RE_DEFAULT_IDENT = /^\s*export\s+default\s+([A-Z][A-Za-z0-9_]*)\s*;?\s*$/;
+
+// export { Button, buttonVariants }   |   export { Root as Dialog }
+// shadcn/ui writes every component this way. With a `from` it only passes on
+// another file's component, which is indexed where it lives.
+const RE_EXPORT_LIST = /^[ \t]*export\s*\{([^}]*)\}(?!\s*from\b)/gm;
 
 // DRAFT_PIN_ID: a constant. FAQ and QRCode are left alone, they may be components.
 const RE_CONSTANT_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
@@ -59,10 +64,16 @@ function looksLikeComponentFile(source) {
   return /<[A-Za-z][\s\S]*?>/.test(source) || /from\s+['"]react['"]/.test(source) || /React\./.test(source);
 }
 
-// A component is "previewable" in Klose's isolated sandbox only if it doesn't
-// import repo-local modules (relative imports won't resolve outside the app).
-function hasRelativeImports(source) {
-  return /(?:import|require)\s*\(?\s*['"]\.\.?\//.test(source) || /from\s+['"]\.\.?\//.test(source);
+// The modules the preview sandbox can load (preview-runtime.tsx).
+const SANDBOX_MODULES = new Set(['react', 'lucide-react', 'recharts']);
+
+// A component is "previewable" in Klose's isolated sandbox only if everything
+// it imports resolves there: no repo-local modules, by path or by alias
+// (`@/lib/utils`), and no other packages. Type-only imports are compiled away.
+function needsTheApp(source) {
+  const imports = source.matchAll(/^[ \t]*(?:import|export)\s+(?!type\b)(?:[^'";]*?\bfrom\s*)?['"]([^'"\n]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"\n]+)['"]/gm);
+  for (const m of imports) if (!SANDBOX_MODULES.has(m[1] ?? m[2])) return true;
+  return false;
 }
 
 /** Best-effort git identity for the scanned repo — dependency-free, from .git/. */
@@ -117,10 +128,10 @@ function commentAbove(lines, i) {
   return collected.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-/** Read direct property signatures without treating nested type punctuation as separators.
- * Still a heuristic: inherited/mapped props and imported type definitions are not resolved.
- */
-function extractProps(source, name) {
+const MAX_PROPS = 16;
+
+/** The source as tokens, comments dropped, and the same text with its string literals blanked out. */
+function tokenize(source) {
   // Tokenize strings before comments so URLs and punctuation inside literals survive.
   const tokens = [];
   const lexer = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|=>|\r?\n|[^\S\r\n]+|[A-Za-z_$][\w$]*|[^\s]/g;
@@ -132,9 +143,106 @@ function extractProps(source, name) {
   }
   // Mask literals only when locating declarations, preventing comment/string decoys.
   const searchable = tokens.map(t => /^["'`]/.test(t) ? ' '.repeat(t.length) : t).join('');
+  return { tokens, searchable };
+}
+
+/** Where the bracket opened at `open` closes, or -1. Arrows are not closing angle brackets. */
+function closingBracket(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if ('({[<'.includes(text[i])) depth++;
+    else if (')}]'.includes(text[i]) || (text[i] === '>' && text[i - 1] !== '=')) {
+      if (--depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The type a component's props are written with when it has no `NameProps`:
+ * `function Button({ … }: React.ComponentProps<"button"> & { asChild?: boolean })`,
+ * or the second type argument of `React.forwardRef<HTMLButtonElement, …>`.
+ * Returns its [start, end) in `text`, or null.
+ */
+function inlinePropsType(text, name) {
+  const at = new RegExp(`\\b(?:function\\s+${name}\\s*|const\\s+${name}\\s*=\\s*(?:(?:React\\.)?memo\\s*\\(\\s*)?(?:(?:React\\.)?forwardRef\\s*(?=<)|(?:async\\s*)?(?=\\()))`).exec(text);
+  if (!at) return null;
+  const open = at.index + at[0].length;
+  const close = '(<'.includes(text[open]) ? closingBracket(text, open) : -1;
+  if (close < 0) return null;
+  // Past the first parameter's pattern (or the first type argument), at depth one.
+  const separator = text[open] === '<' ? ',' : ':';
+  for (let i = open + 1; i < close; i++) {
+    if ('({[<'.includes(text[i])) {
+      i = closingBracket(text, i);
+      if (i < 0) return null;
+    } else if (text[i] === separator) return [i + 1, close];
+  }
+  return null;
+}
+
+/** The variants of a `cva()` call as props: `variant?: 'default' | 'outline'`. */
+function variantProps(source, text, cvaName) {
+  const call = new RegExp(`\\b(?:const|let|var)\\s+${cvaName}\\s*=\\s*cva\\s*\\(`).exec(text);
+  if (!call) return [];
+  const callOpen = call.index + call[0].length - 1;
+  const callEnd = closingBracket(text, callOpen);
+  const variants = /\bvariants\s*:\s*\{/g;
+  variants.lastIndex = callOpen;
+  const block = variants.exec(text);
+  if (!block || block.index > callEnd) return [];
+  const keysOf = (open) => {
+    const end = closingBracket(text, open);
+    const keys = [];
+    for (let i = open + 1; i < end; i++) {
+      // A key is a name, or a quoted one, which is blank in `text`.
+      const key = /^\s*(?:([A-Za-z_$][\w$]*|\d+)|['"]([^'"\n]+)['"])\s*:\s*/.exec(source.slice(i, end));
+      if (!key) break;
+      const value = i + key[0].length;
+      keys.push({ key: key[1] ?? key[2], value });
+      // On to the comma that ends this value.
+      for (i = value; i < end && text[i] !== ','; i++) if ('({['.includes(text[i])) i = closingBracket(text, i);
+    }
+    return keys;
+  };
+  return keysOf(block.index + block[0].length - 1)
+    .filter(({ value }) => text[value] === '{')
+    .map(({ key, value }) => {
+      const options = keysOf(value).map((o) => o.key);
+      const isFlag = options.length > 0 && options.every((o) => o === 'true' || o === 'false');
+      return { name: key, optional: true, type: isFlag ? 'boolean' : options.map((o) => `'${o}'`).join(' | ').slice(0, 160) };
+    });
+}
+
+/** Read direct property signatures without treating nested type punctuation as separators.
+ * Still a heuristic: inherited/mapped props and imported type definitions are not resolved.
+ */
+function extractProps(source, name) {
+  const { tokens, searchable } = tokenize(source);
+  const clean = tokens.join('');
   const declaration = new RegExp(`\\b(?:interface\\s+${name}Props\\s*(?:extends[^{}]+)?|type\\s+${name}Props\\s*=\\s*)\\{`).exec(searchable);
-  if (!declaration) return [];
-  const start = declaration.index + declaration[0].length;
+  const inline = declaration ? null : inlinePropsType(searchable, name);
+  const props = [];
+  const add = (found) => {
+    for (const p of found) if (props.length < MAX_PROPS && !props.some((q) => q.name === p.name)) props.push(p);
+  };
+  // `VariantProps<typeof buttonVariants>`, in the props type itself or in what NameProps extends.
+  const typeText = declaration ? declaration[0] : inline ? searchable.slice(...inline) : '';
+  for (const m of typeText.matchAll(/\bVariantProps\s*<\s*typeof\s+([\w$]+)\s*>/g)) add(variantProps(clean, searchable, m[1]));
+  if (declaration) add(membersFrom(tokens, declaration.index + declaration[0].length));
+  else if (inline) {
+    // Only the object types written out at the top level; what a generic wraps is not a prop.
+    for (let i = inline[0]; i < inline[1]; i++) {
+      if (searchable[i] === '{') add(membersFrom(tokens, i + 1));
+      if ('({[<'.includes(searchable[i])) i = closingBracket(searchable, i);
+      if (i < 0) break;
+    }
+  }
+  return props;
+}
+
+/** The members of the object type whose body starts at `start`, an offset into the joined tokens. */
+function membersFrom(tokens, start) {
   let offset = 0;
   let index = 0;
   while (index < tokens.length && offset < start) offset += tokens[index++].length;
@@ -143,7 +251,7 @@ function extractProps(source, name) {
   let member = '';
   const append = () => {
     const match = member.trim().match(/^(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*(\?)?\s*:\s*([\s\S]+)$/);
-    if (match && props.length < 16) {
+    if (match && props.length < MAX_PROPS) {
       props.push({ name: match[1], optional: !!match[2], type: match[3].trim().replace(/\s+/g, ' ').slice(0, 80) });
     }
     member = '';
@@ -185,29 +293,10 @@ function parseFile(relPath, source) {
   const lines = source.split('\n');
   const found = new Map(); // name -> component
   const importPath = relPath.replace(/\.(tsx|jsx)$/, '');
-  const previewable = !hasRelativeImports(source);
+  const previewable = !needsTheApp(source);
 
-  let offset = 0;
-  lines.forEach((line, i) => {
-    const start = offset;
-    offset += line.length + 1;
-    let name = null;
-    let isDefault = false;
-    let m;
-    if ((m = line.match(RE_FUNC))) { name = m[2]; isDefault = !!m[1]; }
-    else if ((m = line.match(RE_CONST))) {
-      if (RE_CONSTANT_NAME.test(m[1]) || RE_PLAIN_VALUE.test(initializerAt(source, start + m[0].length - 1))) return;
-      name = m[1];
-    }
-    else if ((m = line.match(RE_CLASS))) {
-      // A class is a component when it extends one; an error or a store is not.
-      if (!/\bextends\s+[\w$.]*Component\b/.test(m[3])) return;
-      name = m[2];
-      isDefault = !!m[1];
-    }
-    else if ((m = line.match(RE_DEFAULT_IDENT))) { name = m[1]; isDefault = true; }
-    if (!name) return;
-
+  /** Record that line `i` exports `name`, declared in the file as `local`. */
+  const add = (name, i, isDefault, local = name) => {
     const existing = found.get(name);
     const description = commentAbove(lines, i);
     if (existing) {
@@ -225,11 +314,44 @@ function parseFile(relPath, source) {
       isDefaultExport: isDefault,
       isNamedExport: !isDefault,
       description,
-      props: extractProps(source, name),
+      props: extractProps(source, local),
       category: categoryFor(relPath),
       previewable,
     });
+  };
+  // Whether a const at `at` is set to something that may render.
+  const mayRender = (name, at) => !RE_CONSTANT_NAME.test(name) && !RE_PLAIN_VALUE.test(initializerAt(source, at));
+  // A class is a component when it extends one; an error or a store is not.
+  const extendsComponent = (heritage) => /\bextends\s+[\w$.]*Component\b/.test(heritage);
+
+  let offset = 0;
+  lines.forEach((line, i) => {
+    const start = offset;
+    offset += line.length + 1;
+    let m;
+    if ((m = line.match(RE_FUNC))) add(m[2], i, !!m[1]);
+    else if ((m = line.match(RE_CONST))) {
+      if (mayRender(m[1], start + m[0].length - 1)) add(m[1], i, false);
+    } else if ((m = line.match(RE_CLASS))) {
+      if (extendsComponent(m[3])) add(m[2], i, !!m[1]);
+    } else if ((m = line.match(RE_DEFAULT_IDENT))) add(m[1], i, true);
   });
+
+  for (const list of source.matchAll(RE_EXPORT_LIST)) {
+    for (const entry of list[1].replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').split(',')) {
+      // `type ButtonProps` has no match here: it is not a value.
+      const [, local, exported = local] = /^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(entry) ?? [];
+      const name = exported === 'default' ? local : exported;
+      if (!name || !/^[A-Z]/.test(name)) continue;
+      // Listed at its declaration, where its comment and its code are. None in
+      // this file means it was imported: a barrel, not a component of its own.
+      const at = new RegExp(`^[ \\t]*(?:export\\s+)?(?:(?:async\\s+)?function\\s+${local}\\s*[<(]|(const|let|var)\\s+${local}\\s*[:=]|(class)\\s+${local}\\b([^{]*))`, 'm').exec(source);
+      if (!at) continue;
+      if (at[1] && !mayRender(name, at.index + at[0].length - 1)) continue;
+      if (at[2] && !extendsComponent(at[3])) continue;
+      add(name, source.slice(0, at.index).split('\n').length - 1, exported === 'default', local);
+    }
+  }
 
   return [...found.values()];
 }

@@ -3,7 +3,9 @@ import { API_BASE } from '../../lib/repoScope';
 import { BASE_URL, STATIC } from '../../lib/mode';
 import { loadThemeCss as loadFolderThemeCss } from '../../lib/folderBackend';
 import * as LucideReact from 'lucide-react';
-import type { PinPosition, SelectedElementInfo } from '../../types';
+import { readStyleTargets } from '../../lib/targeting.js';
+import { useSettings } from '../../contexts/SettingsContext';
+import type { PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
 
 interface PreviewProps {
   code: string;
@@ -26,7 +28,7 @@ interface PreviewProps {
   /** When true, hovering highlights elements and a click reports the element instead of interacting with it. */
   isInspecting?: boolean;
   /** Called with the clicked element's info while inspecting. */
-  onElementSelect?: (info: SelectedElementInfo) => void;
+  onElementSelect?: (info: SelectedElementInfo, targets: StyleTarget[]) => void;
   /** Called with the rendered component's own size, so the frame can be fitted to it. */
   onContentSize?: (size: { width: number; height: number }) => void;
   /** Commented elements to locate; their positions come back through onPins. */
@@ -55,7 +57,7 @@ const CAPTURE_TIMEOUT_MS = 20000;
  * written against the repo's `bg-brand-500` would render unstyled.
  */
 let themeCssPromise: Promise<string> | null = null;
-function loadThemeCss(): Promise<string> {
+export function loadThemeCss(): Promise<string> {
   // The hosted canvas reads the tokens straight from the repo folder.
   if (STATIC) return loadFolderThemeCss();
   themeCssPromise ??= fetch(`${API_BASE}/theme`)
@@ -176,7 +178,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
           setError(typeof data.message === 'string' ? data.message : 'Failed to render component');
           break;
         case 'select':
-          if (data.info) onElementSelectRef.current?.(data.info as SelectedElementInfo);
+          if (data.info) onElementSelectRef.current?.(data.info as SelectedElementInfo, readStyleTargets(data.targets));
           break;
         case 'contentSize':
           if (typeof data.width === 'number' && typeof data.height === 'number') {
@@ -239,6 +241,15 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     };
   }, []);
 
+  // Switching the canvas between light and dark repaints the surface too. The
+  // theme reaches the page in an effect of its provider, which runs after this.
+  const { themeMode } = useSettings().settings;
+  useEffect(() => {
+    if (!ready) return;
+    const frame = window.requestAnimationFrame(() => postToFrame({ type: 'surface', color: resolveSurfaceColor() }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready, themeMode, postToFrame, resolveSurfaceColor]);
+
   // Declared before the render effect so the tokens reach the sandbox first.
   useEffect(() => {
     if (!ready || themeCss === null) return;
@@ -282,6 +293,8 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       <iframe
         ref={iframeRef}
         title="Sketch preview"
+        // Tab goes to the sketch first; its preview is a stop once it can be used.
+        tabIndex={interactive ? 0 : -1}
         sandbox="allow-scripts"
         src={`${BASE_URL}preview.html`}
         allowTransparency

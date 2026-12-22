@@ -198,7 +198,7 @@ export async function syncProject(cwd, projectId, { fetch, now = () => Date.now(
     local: local || record.synced?.project || null,
     bundleExtras: await extras(cwd),
   });
-  if (!local || result.pulled) await store.putProject(cwd, result.project);
+  if (!local || result.pulled) await store.putProject(cwd, result.project, { since: local });
   record.synced = { ...result.synced, at: new Date(now()).toISOString() };
   await writeShare(cwd, projectId, record);
   return { pulled: result.pulled, pushed: result.pushed, url: shareUrl(record.host, record.id, record.key) };

@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD = isMac ? '⌘' : 'Ctrl';
+export const MOD = isMac ? '⌘' : 'Ctrl';
 
 export const SHORTCUT_GROUPS: { title: string; items: [string[], string][] }[] = [
   {
@@ -30,6 +30,7 @@ export const SHORTCUT_GROUPS: { title: string; items: [string[], string][] }[] =
     title: 'Selected sketch',
     items: [
       [['C'], 'Comment on an element'],
+      [['S'], 'Style an element with your tokens'],
       [[MOD, 'D'], 'Duplicate'],
       [['←', '↑', '→', '↓'], 'Nudge (⇧ for 10× the grid)'],
       [['Delete'], 'Delete (Undo from the toast)'],
@@ -44,17 +45,27 @@ const Key: React.FC<{ k: string }> = ({ k }) => (
 
 export const ShortcutsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
+      } else if (e.key === 'Tab') {
+        // Close is the only stop in here; the canvas behind is out of reach.
+        e.preventDefault();
+        closeRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      before?.focus();
+    };
+  }, []);
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-app-bg/70 p-4 backdrop-blur-sm" onPointerDown={onClose}>

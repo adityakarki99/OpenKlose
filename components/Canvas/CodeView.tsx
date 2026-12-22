@@ -30,7 +30,7 @@ const TOKEN_PATTERN = new RegExp(
 );
 
 const TOKEN_CLASS: Record<TokenKind, string> = {
-  comment: 'text-emerald-500/70 italic',
+  comment: 'text-app-muted italic',
   string: 'text-amber-300',
   keyword: 'text-violet-300',
   number: 'text-orange-300',
@@ -92,13 +92,13 @@ const CodeView: React.FC<CodeViewProps> = ({ code, exportName, filePath, onClose
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between gap-2 border-b border-app-border bg-app-surface-soft/60 px-3 py-1.5">
-        <span className="min-w-0 truncate font-mono text-[10px] uppercase tracking-wider text-app-subtle">
+        <span className="min-w-0 truncate font-mono text-[11px] uppercase tracking-wider text-app-subtle">
           {filePath || (exportName ? `export ${exportName}` : 'preview source')}
         </span>
         <div className="flex flex-shrink-0 items-center gap-1">
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
+            className="flex items-center gap-1 min-h-6 rounded-md px-1.5 text-[11px] font-medium text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
             aria-label="Copy preview code"
           >
             {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
@@ -106,7 +106,7 @@ const CodeView: React.FC<CodeViewProps> = ({ code, exportName, filePath, onClose
           </button>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
+            className="grid h-6 w-6 place-items-center rounded-md text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
             aria-label="Back to preview"
           >
             <X size={12} />
@@ -118,7 +118,7 @@ const CodeView: React.FC<CodeViewProps> = ({ code, exportName, filePath, onClose
         <div className="flex min-h-full min-w-full">
           <div
             aria-hidden
-            className="sticky left-0 select-none border-r border-app-border bg-app-surface px-2 py-2 text-right font-mono text-[11px] leading-[1.5] text-app-subtle/60"
+            className="sticky left-0 select-none border-r border-app-border bg-app-surface px-2 py-2 text-right font-mono text-[11px] leading-[1.5] text-app-subtle"
           >
             {Array.from({ length: lineCount }, (_, i) => (
               <div key={i}>{i + 1}</div>

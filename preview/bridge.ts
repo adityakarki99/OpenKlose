@@ -13,7 +13,7 @@
  * vite.config.ts, which is what the Klose server serves.
  */
 import { acceptFromCanvas, BRIDGE_VERSION } from '../lib/bridgeProtocol.js';
-import { elementInfo, measurePins } from '../lib/elementInfo.js';
+import { elementInfo, measurePins, styleTargets } from '../lib/elementInfo.js';
 import { capture } from './screenshot';
 
 (() => {
@@ -91,7 +91,7 @@ import { capture } from './screenshot';
     event.stopPropagation();
     const target = event.target as HTMLElement | null;
     if (!target || isOwn(target) || target === document.documentElement) return;
-    post({ type: 'elementSelected', info: elementInfo(target, root()) });
+    post({ type: 'elementSelected', info: elementInfo(target, root()), targets: styleTargets(target, root()) });
   }, true);
 
   function setInspecting(value: boolean) {

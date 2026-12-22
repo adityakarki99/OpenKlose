@@ -379,7 +379,10 @@ Replace the ones marked `→` with `update-node`, look at the `?→` ones, leave
 lint again. A clean lint is what "grounded in the design system" means for the preview. Without a
 key the list still tells you what to change, just not what to change it to. The user can run the
 same check from the sketch's ⋯ menu ("Check tokens…") and paste the result to you. Iterating on a sketch's look (user asks for changes) is a normal `update-node` call with a
-new `code` (same `@file.json` approach) — no need to touch the real repo for that.
+new `code` (same `@file.json` approach) — no need to touch the real repo for that. The user can also
+change an element's classes themselves (**Style** on the canvas), which rewrites the sketch's `code`.
+So start from the code `npx klose project get` returns now, not from what you wrote last, and keep
+the tokens they picked.
 
 ## 6. Build it for real, on confirmation
 

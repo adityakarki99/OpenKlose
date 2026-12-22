@@ -222,7 +222,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
                   {tab.comments}
                 </span>
               )}
-              <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+              <span className="relative -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center">
                 {/* Like an editor's unsaved dot: the repo copy is behind the canvas. */}
                 {tab.changed && (
                   <span className="h-2 w-2 rounded-full bg-amber-400 group-hover/tab:hidden group-focus-within/tab:hidden" aria-label="Changed since saved to the repo" />
@@ -231,7 +231,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
                   onClick={(e) => handleClose(e, tab.id)}
                   aria-label={`Close ${tab.name}`}
                   tabIndex={-1}
-                  className={`rounded p-0.5 text-app-muted hover:text-app-primary ${tab.changed ? 'hidden group-hover/tab:block group-focus-within/tab:block' : ''}`}
+                  className={`h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary ${tab.changed ? 'hidden group-hover/tab:grid group-focus-within/tab:grid' : 'grid'}`}
                 >
                   <X size={11} />
                 </button>
@@ -284,11 +284,11 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
                 ? `The canvas changed since it was saved to ${repo.dir}/`
                 : 'Write this file into the repo: a README plus one .tsx per sketch'
             }
-            className="flex items-center gap-1.5 rounded-md bg-ceko-accent px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
+            className="flex items-center gap-1.5 rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
           >
             <FolderDown size={12} />
             {repo?.state === 'changed' ? 'Save changes' : 'Save to repo'}
-            <span className="rounded bg-white/20 px-1 text-[10px]">{SAVE_SHORTCUT}</span>
+            <span className="rounded bg-black/20 px-1 text-[11px]">{SAVE_SHORTCUT}</span>
           </button>
           </>
         )}

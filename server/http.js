@@ -146,7 +146,10 @@ function createRepoEvents(root) {
   const start = () => {
     if (watcher) return true;
     try {
-      watcher = watch(store.projectsWatchDir(root), { persistent: false }, () => notify());
+      watcher = watch(store.projectsWatchDir(root), { persistent: false }, (_event, name) => {
+        // A write's lock (server/store.js) comes and goes around the write itself.
+        if (!name?.endsWith('.lock')) notify();
+      });
       watcher.on('error', () => {
         watcher = null;
         arm();

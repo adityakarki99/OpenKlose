@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Crosshair, FileCode2, MessageSquare, Sparkles } from 'lucide-react';
-import { ComponentNode, LintResult, PinPosition, SelectedElementInfo } from '../../types';
+import { ComponentNode, LintResult, PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
 import { RESIZE_HANDLE_HIT_SIZE, RESIZE_HANDLE_SIZE } from '../../constants';
 import { copyImageToClipboard, downloadDataUrl, screenshotFileName } from '../../services/exportService';
 import Preview, { PreviewHandle } from '../Runtime/Preview';
@@ -15,6 +16,11 @@ import { harnessAddress } from '../../server/harnessCore.js';
 import { acceptSketch, getHarness, HARNESS_AVAILABLE, HarnessInfo } from '../../services/harnessService';
 import { repoImports } from '../../lib/sketchImports.js';
 import RealOnlyNotice from './RealOnlyNotice';
+
+// Its own chunk: it brings a parser, and most sessions never open it.
+const StylePanel = lazy(() => import('./StylePanel'));
+/** The id the preview reports the element being styled under. */
+const STYLE_PIN_ID = 'style';
 
 /** A bridged live card refreshes its fallback snapshot at most this often (per card, per page session). */
 const SNAPSHOT_MIN_INTERVAL_MS = 3 * 60 * 1000;
@@ -57,6 +63,18 @@ interface SketchNodeProps {
   /** Resize this node so the preview fits exactly, with sizes already in canvas units. */
   onFitToContent?: (id: string, width: number, height: number) => void;
   onUpdate: (id: string, updates: Partial<ComponentNode>) => void;
+  /** Screen pixels from the frame's left edge to what floats over the canvas on the right. */
+  toolbarRoom?: number;
+  /** True while an element of this sketch is being restyled (StylePanel). */
+  styling?: boolean;
+  /** Where the style panel is drawn: the feedback tray's column, clear of the sketches. */
+  styleDock?: HTMLElement | null;
+  onToggleStyle: () => void;
+  onStopStyle: () => void;
+  /** Enter or Space on the focused frame. */
+  onKeyboardSelect: (id: string) => void;
+  /** The style panel rewrote the sketch's code. */
+  onStyleCode: (id: string, code: string) => void;
   onResize: (id: string, size: { width?: number; height?: number }) => void;
   onPinClick: (nodeId: string, commentId: string) => void;
   onOpenInTray: () => void;
@@ -82,6 +100,26 @@ const HANDLES: { key: string; left: string; top: string; cursor: string; label: 
 
 type CaptureState = 'idle' | 'working' | 'done' | 'error';
 
+/** What an undrawn sketch should be, written where it will appear. The agent reads it. */
+const DescribeSketch: React.FC<{ node: ComponentNode; onUpdate: SketchNodeProps['onUpdate'] }> = ({ node, onUpdate }) => {
+  const [text, setText] = useState(node.description || '');
+  const save = () => {
+    if (text !== (node.description || '')) onUpdate(node.id, { description: text });
+  };
+  return (
+    <textarea
+      aria-label="What should this sketch be?"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      placeholder="What should this be? Describe it here, then ask your agent to draw it."
+      className="h-full w-full resize-none rounded-lg border border-app-border bg-app-surface px-2.5 py-2 text-[13px] leading-relaxed text-app-primary outline-none placeholder:text-app-muted focus:border-blue-500"
+    />
+  );
+};
+
 const SketchNode: React.FC<SketchNodeProps> = ({
   node,
   isSelected,
@@ -102,6 +140,13 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   onComment,
   onFitToContent,
   onUpdate,
+  toolbarRoom,
+  styling = false,
+  styleDock = null,
+  onToggleStyle,
+  onStopStyle,
+  onKeyboardSelect,
+  onStyleCode,
   onResize,
   onPinClick,
   onOpenInTray,
@@ -207,6 +252,44 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     return () => observer.disconnect();
   }, []);
 
+  // Restyling an element by hand (StylePanel). A built card shows its real file,
+  // and a live card its page: neither is drawn from this sketch's code.
+  const canStyle = !!node.code && !node.url && !isBuilt;
+  const [stylePick, setStylePick] = useState<{ targets: StyleTarget[]; index: number } | null>(null);
+  const styledElement = styling && stylePick ? stylePick.targets[stylePick.index] : null;
+  const frameRef = useRef<HTMLDivElement>(null);
+  const onStopStyleRef = useRef(onStopStyle);
+  onStopStyleRef.current = onStopStyle;
+  const stopStyling = useCallback(() => onStopStyleRef.current(), []);
+  /** Closed from its own panel: the keyboard goes back to the button that opened it. */
+  const closeStyle = () => {
+    stopStyling();
+    frameRef.current?.querySelector<HTMLElement>('[data-style-button]')?.focus();
+  };
+  const dropStylePick = useCallback(() => setStylePick(null), []);
+  // Starting a comment takes the next click back.
+  useEffect(() => {
+    if (styling && (!isSelected || !canStyle || isTargeting)) stopStyling();
+  }, [styling, isSelected, canStyle, isTargeting, stopStyling]);
+  useEffect(() => {
+    if (styling) setShowCode(false);
+    else setStylePick(null);
+  }, [styling]);
+  const isPicking = isTargeting || styling;
+  const handleElementSelect = (info: SelectedElementInfo, targets: StyleTarget[]) => {
+    if (!styling) onInspectElement?.(info);
+    else if (targets.length) setStylePick({ targets, index: 0 });
+  };
+  const pickHint = styling
+    ? styledElement
+      ? `Styling <${styledElement.tagName}>: click another element to switch`
+      : 'Click an element to style it'
+    : targetingReason === 'pinned'
+      ? 'Click an element to comment on it (Esc to stop)'
+      : draftElement
+        ? `Attached to <${draftElement.tagName}>: click another element to switch`
+        : 'Writing a comment: click an element to attach it';
+
   const handleContentSize = useCallback((size: { width: number; height: number }) => {
     contentSizeRef.current = size;
     setCanFit(size.width > 0 && size.height > 0);
@@ -220,8 +303,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       .filter((c) => c.element)
       .map((c) => ({ id: c.id, element: c.element as SelectedElementInfo }));
     if (draftElement) targets.push({ id: DRAFT_PIN_ID, element: draftElement });
+    if (styledElement) targets.push({ id: STYLE_PIN_ID, element: styledElement });
     return targets;
-  }, [isSelected, comments, draftElement]);
+  }, [isSelected, comments, draftElement, styledElement]);
 
   // When a bridged page has loaded, keep the fallback image current so the card
   // still shows something real once the dev server is stopped. Once per load,
@@ -279,13 +363,25 @@ const SketchNode: React.FC<SketchNodeProps> = ({
 
   const handleSize = RESIZE_HANDLE_SIZE / zoom;
   const hitSize = RESIZE_HANDLE_HIT_SIZE / zoom;
+  const styledPosition = styledElement ? pinPositions.find((p) => p.id === STYLE_PIN_ID && p.found) : undefined;
+  // Zoomed far out, full-size controls would bury the sketch they belong to.
+  const roomForControls = Math.min(node.width, node.height) * zoom >= 120;
   const showPins = isSelected && hasPreview && !showCode && !isGesturing;
 
   return (
     <div
+      ref={frameRef}
       data-node-id={node.id}
-      className={`absolute flex flex-col rounded-2xl border bg-app-surface-elevated shadow-lg transition-colors ${
-        isTargeting
+      role="group"
+      tabIndex={0}
+      aria-label={`${node.name || 'Untitled sketch'}, ${isBuilt ? 'built' : 'sketch'}${isSelected ? ', selected' : ''}`}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onKeyboardSelect(node.id);
+      }}
+      className={`absolute flex flex-col rounded-2xl border bg-app-surface-elevated shadow-lg outline-none transition-colors focus-visible:ring-4 focus-visible:ring-blue-400 ${
+        isPicking
           ? 'border-blue-500 ring-2 ring-blue-500/40'
           : isSelected
             ? 'border-blue-500 ring-2 ring-blue-500/30'
@@ -309,6 +405,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         <SketchToolbar
           node={node}
           zoom={zoom}
+          room={toolbarRoom}
           hasPreview={hasPreview}
           pickUnavailable={frameUrl && !bridged ? BRIDGE_HINT : undefined}
           showCode={showCode}
@@ -318,6 +415,10 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             setShowCode(false);
             onComment?.(node.id);
           }}
+          commenting={targetingReason === 'pinned'}
+          canShowCode={!!node.code}
+          onStyle={canStyle ? onToggleStyle : undefined}
+          styling={styling}
           onScreenshot={handleScreenshot}
           onDuplicate={() => onDuplicate(node.id)}
           onDelete={() => onDelete(node.id)}
@@ -327,8 +428,35 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           onLint={onLint ? () => onLint(node.id) : undefined}
         />
       )}
-      {isSelected && !isGesturing && (
+      {isSelected && !isGesturing && roomForControls && (
         <SketchSizePanel node={node} zoom={zoom} onResize={onResize} onFit={hasPreview ? handleFit : undefined} canFit={canFit} />
+      )}
+
+      {styling && isSelected && node.code && styleDock && createPortal(
+        // React sends events up through the sketch, not the dock: keep them out of its drag and select.
+        <div
+          className="pointer-events-auto flex max-h-full min-h-0 flex-col"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Suspense fallback={null}>
+            <StylePanel
+              name={node.name || 'Untitled sketch'}
+              code={node.code}
+              targets={stylePick?.targets ?? null}
+              index={stylePick?.index ?? 0}
+              onIndexChange={(index) => setStylePick((pick) => pick && { ...pick, index })}
+              onChange={(code) => onStyleCode(node.id, code)}
+              onComment={(element) => {
+                stopStyling();
+                onInspectElement?.(element);
+              }}
+              onStale={dropStylePick}
+              onClose={closeStyle}
+            />
+          </Suspense>
+        </div>,
+        styleDock
       )}
 
       {/* The toolbar takes this spot on the selected sketch. */}
@@ -343,7 +471,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       )}
       <div ref={headerRef} className="flex items-center gap-2 border-b border-app-border px-4 py-2.5">
         <span
-          className={`flex-shrink-0 rounded-md px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-wide ${
+          className={`flex-shrink-0 rounded-md px-1.5 py-px text-[11px] font-semibold uppercase tracking-wide ${
             isBuilt ? 'bg-emerald-400/15 text-emerald-300' : 'bg-amber-400/15 text-amber-300'
           }`}
         >
@@ -355,7 +483,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         </span>
         {classification && (
           <span
-            className="flex flex-shrink-0 items-center gap-1 rounded-md bg-violet-400/10 px-1.5 py-px text-[10.5px] font-medium text-violet-300"
+            className="flex flex-shrink-0 items-center gap-1 rounded-md bg-violet-400/10 px-1.5 py-px text-[11px] font-medium text-violet-300"
             title={`Jev: ${classification.role} · ${classification.kind}${classification.roleConfidence != null ? ` (${Math.round(classification.roleConfidence * 100)}% sure of the role)` : ''}`}
           >
             <Sparkles size={10} aria-hidden="true" />
@@ -364,7 +492,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         )}
         {overlaps.length > 0 && (
           <span
-            className="flex-shrink-0 truncate rounded-md bg-amber-400/15 px-1.5 py-px text-[10.5px] font-medium text-amber-300"
+            className="flex-shrink-0 truncate rounded-md bg-amber-400/15 px-1.5 py-px text-[11px] font-medium text-amber-300"
             style={{ maxWidth: 140 }}
             title={`Looks like a second ${classification?.kind} primitive. The repo already has: ${overlaps.map((o) => `${o.name} (${o.file})`).join(', ')}`}
           >
@@ -374,7 +502,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         {/* A flow frame (one with `step`) shows its state in its own step chip. */}
         {(node.route || (node.state && !node.step)) && (
           <span
-            className="flex-shrink-0 truncate rounded-md bg-sky-400/15 px-1.5 py-px font-mono text-[10.5px] font-medium text-sky-300"
+            className="flex-shrink-0 truncate rounded-md bg-sky-400/15 px-1.5 py-px font-mono text-[11px] font-medium text-sky-300"
             style={{ maxWidth: 200 }}
             title={[node.route && `Route ${node.route}`, node.state && `State: ${node.state}`].filter(Boolean).join(' · ')}
           >
@@ -391,7 +519,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           )}
         </span>
         {harnessUrl && node.code && (
-          <div role="group" aria-label={isBuilt ? 'Show the real component or the sketch' : 'Draw this sketch with your bundler or in the sandbox'} className="flex flex-shrink-0 overflow-hidden rounded-md border border-app-border text-[10.5px] font-medium">
+          <div role="group" aria-label={isBuilt ? 'Show the real component or the sketch' : 'Draw this sketch with your bundler or in the sandbox'} className="flex flex-shrink-0 overflow-hidden rounded-md border border-app-border text-[11px] font-medium">
             {[false, true].map((sketch) => (
               <button
                 key={String(sketch)}
@@ -410,7 +538,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             type="button"
             disabled={accepting}
             onClick={handleAccept}
-            className="flex-shrink-0 rounded-md border border-app-border px-1.5 py-px text-[10.5px] font-medium text-app-secondary hover:text-app-primary disabled:opacity-60"
+            className="flex-shrink-0 rounded-md border border-app-border px-1.5 py-px text-[11px] font-medium text-app-secondary hover:text-app-primary disabled:opacity-60"
             title="This sketch's code did not come from this machine, so it is only drawn in the sandbox. Accepting writes it into your repo and runs it in your app, through your dev server: read the code first."
           >
             Run in my app
@@ -445,9 +573,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
                   ref={fallbackRef}
                   code={node.code}
                   exportName={node.exportName}
-                  interactive={(isSelected || isTargeting) && !isGesturing}
-                  isInspecting={isTargeting}
-                  onElementSelect={onInspectElement}
+                  interactive={(isSelected || isPicking) && !isGesturing}
+                  isInspecting={isPicking}
+                  onElementSelect={handleElementSelect}
                   onContentSize={handleContentSize}
                   pinTargets={pinTargets}
                   onPins={setPinPositions}
@@ -455,21 +583,27 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               ) : undefined
             }
             title={node.name}
-            interactive={(isSelected || isTargeting) && !isGesturing}
-            isInspecting={isTargeting && bridged}
-            onElementSelect={onInspectElement}
+            interactive={(isSelected || isPicking) && !isGesturing}
+            isInspecting={isPicking && bridged}
+            onElementSelect={handleElementSelect}
             onContentSize={handleContentSize}
             pinTargets={pinTargets}
             onPins={setPinPositions}
             onBridgeChange={setBridged}
             onBridgeReady={handleBridgeReady}
           />
-          {isTargeting && bridged && !isGesturing && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 border-t border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-200">
+          {showCode && node.code && (
+            <CodeView
+              code={node.code}
+              exportName={node.exportName}
+              filePath={node.builtFilePath}
+              onClose={() => setShowCode(false)}
+            />
+          )}
+          {isPicking && bridged && !isGesturing && !showCode && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 border-t border-blue-500/40 bg-app-surface-elevated/95 px-3 py-1.5 text-xs font-medium text-blue-300">
               <Crosshair size={12} className="flex-shrink-0" />
-              {targetingReason === 'pinned'
-                ? 'Click an element to comment on it'
-                : 'Writing a comment: click an element to attach it'}
+              {pickHint}
             </div>
           )}
           {captureError && (
@@ -493,9 +627,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               exportName={node.exportName}
               // An interactive iframe eats the pointer events a gesture depends on,
               // so the preview only takes them when the canvas is idle.
-              interactive={(isSelected || isTargeting) && !isGesturing}
-              isInspecting={isTargeting}
-              onElementSelect={onInspectElement}
+              interactive={(isSelected || isPicking) && !isGesturing}
+              isInspecting={isPicking}
+              onElementSelect={handleElementSelect}
               onContentSize={handleContentSize}
               pinTargets={pinTargets}
               onPins={setPinPositions}
@@ -509,12 +643,10 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               onClose={() => setShowCode(false)}
             />
           )}
-          {isTargeting && !showCode && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 border-t border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-200">
+          {isPicking && !showCode && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 border-t border-blue-500/40 bg-app-surface-elevated/95 px-3 py-1.5 text-xs font-medium text-blue-300">
               <Crosshair size={12} className="flex-shrink-0" />
-              {targetingReason === 'pinned'
-                ? 'Click an element to comment on it'
-                : 'Writing a comment: click an element to attach it'}
+              {pickHint}
             </div>
           )}
           {captureError && (
@@ -525,14 +657,25 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto px-4 py-3">
-          <p className="whitespace-pre-wrap text-xs leading-relaxed text-app-secondary">
-            {node.description || 'No description yet. Select this sketch and open Details to add one.'}
-          </p>
+          {isSelected && !isBuilt ? (
+            <DescribeSketch key={node.id} node={node} onUpdate={onUpdate} />
+          ) : (
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-app-secondary">
+              {node.description || (isBuilt ? 'No description.' : 'Nothing drawn yet. Select this sketch to say what it should be.')}
+            </p>
+          )}
         </div>
       )}
 
       {showPins && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: headerHeight }}>
+          {styledPosition && (
+            <div
+              data-testid="style-outline"
+              className="absolute rounded-sm border-blue-500"
+              style={{ left: styledPosition.x, top: styledPosition.y, width: styledPosition.width, height: styledPosition.height, borderWidth: 1.5 / zoom }}
+            />
+          )}
           <div className="pointer-events-auto">
             <CommentPins
               comments={comments}
@@ -570,7 +713,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       )}
 
       {isSelected &&
-        HANDLES.map((h) => (
+        HANDLES.filter((h) => roomForControls || h.key === 'se').map((h) => (
           <div
             key={h.key}
             role="presentation"

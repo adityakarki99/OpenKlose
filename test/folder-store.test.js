@@ -138,3 +138,16 @@ test('the demo project matches the one klose init seeds on disk', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a canvas save merges into the agent's newer version, and writes at once all land", async () => {
+  const { store } = fresh();
+  const project = await store.createProject('Hosted');
+  const node = await store.addNode(project.id, { name: 'Card', code: 'v1', x: 0, y: 0 });
+  await Promise.all([
+    store.updateNode(project.id, node.id, { code: 'v2' }),
+    store.updateProject(project.id, { nodes: [{ ...node, x: 40 }], baseNodes: [node] }),
+    store.addNode(project.id, { name: 'Other' }),
+  ]);
+  const { nodes } = await store.getProject(project.id);
+  assert.deepEqual([nodes[0].code, nodes[0].x, nodes.length], ['v2', 40, 2]);
+});

@@ -42,7 +42,7 @@ const RealOnlyNotice: React.FC<RealOnlyNoticeProps> = ({ imports, snapshot, pend
               ? `Start your dev server${devServer ? ` (${devServer})` : ''} to see it. The sandbox can't load your repo's modules.`
               : "It only renders next to the repo, through its dev server. This canvas can't reach one."}
         </p>
-        <p className="mt-1 truncate font-mono text-[10.5px] text-app-muted" title={imports.join('\n')}>
+        <p className="mt-1 truncate font-mono text-[11px] text-app-muted" title={imports.join('\n')}>
           imports {named}
         </p>
         {pending && onAccept && (

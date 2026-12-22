@@ -1,5 +1,6 @@
 import React from 'react';
 import { Maximize, Minus, Plus } from 'lucide-react';
+import { MOD } from './ShortcutsDialog';
 
 interface ZoomControlProps {
   zoom: number;
@@ -27,7 +28,7 @@ export default function ZoomControl({ zoom, onZoomIn, onZoomOut, onReset, onFit,
       aria-label="Zoom"
       className={`flex items-center gap-0.5 rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-xl ${className}`}
     >
-      <button type="button" className={btn} onClick={onZoomOut} aria-label="Zoom out" title="Zoom out (⌘ −)">
+      <button type="button" className={btn} onClick={onZoomOut} aria-label="Zoom out" title={`Zoom out (${MOD} −)`}>
         <Minus size={15} />
       </button>
       <button
@@ -35,11 +36,11 @@ export default function ZoomControl({ zoom, onZoomIn, onZoomOut, onReset, onFit,
         onClick={onReset}
         className="h-8 min-w-[52px] rounded-lg px-1.5 font-mono text-xs font-semibold tabular-nums text-app-primary hover:bg-app-surface-muted/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
         aria-label={`Zoom ${Math.round(zoom * 100)}%. Reset to 100%`}
-        title="Reset to 100% (⌘ 0)"
+        title={`Reset to 100% (${MOD} 0)`}
       >
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" className={btn} onClick={onZoomIn} aria-label="Zoom in" title="Zoom in (⌘ +)">
+      <button type="button" className={btn} onClick={onZoomIn} aria-label="Zoom in" title={`Zoom in (${MOD} +)`}>
         <Plus size={15} />
       </button>
       <span className="mx-0.5 h-5 w-px bg-app-border" aria-hidden="true" />

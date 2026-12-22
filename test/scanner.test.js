@@ -210,3 +210,107 @@ test('agent worktrees and nested repos are not part of the index', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// The shapes shadcn/ui's CLI writes today (function components) and wrote before (forwardRef).
+const SHADCN_BUTTON = `import * as React from "react"
+import { Slot } from "@radix-ui/react-slot"
+import { cva, type VariantProps } from "class-variance-authority"
+
+import { cn } from "@/lib/utils"
+
+const buttonVariants = cva(
+  "inline-flex items-center, justify-center [&_svg:not([class*='size-'])]:size-4",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground hover:bg-primary/90", // the usual one
+        "outline-soft":
+          "border bg-background",
+      },
+      size: { default: "h-9 px-4 has-[>svg]:px-3", sm: "h-8", 2: "h-10" },
+      loading: { true: "opacity-50" },
+    },
+    defaultVariants: { variant: "default", size: "default" },
+  }
+)
+
+/** Triggers an action. */
+function Button({
+  className,
+  variant = "default",
+  asChild = false,
+  ...props
+}: React.ComponentProps<"button"> &
+  VariantProps<typeof buttonVariants> & {
+    asChild?: boolean
+  }) {
+  const Comp = asChild ? Slot : "button"
+  return <Comp className={cn(buttonVariants({ variant, className }))} {...props} />
+}
+
+export { Button, buttonVariants }
+`;
+
+test('shadcn/ui components, exported in a list at the end of the file, are indexed', async () => {
+  await withTempRepo({
+    'components/ui/button.tsx': SHADCN_BUTTON,
+    'components/ui/dialog.tsx': `"use client"
+import * as React from "react"
+import * as DialogPrimitive from "@radix-ui/react-dialog"
+const Dialog = DialogPrimitive.Root
+const DialogContext = React.createContext(null)
+const DEFAULT_WIDTH = 480
+const DialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { inset?: boolean; onClose?: (why: "esc" | "click") => void }
+>(({ className, ...props }, ref) => <DialogPrimitive.Content ref={ref} {...props} />)
+type DialogProps = { open: boolean }
+export {
+  Dialog,
+  DialogContent, // the panel
+  DialogContext,
+  DEFAULT_WIDTH,
+  DialogContent as DialogPanel,
+  type DialogProps,
+}
+export type { DialogProps as Props }
+`,
+    'components/ui/badge.jsx': 'function Badge() { return <b /> }\nexport { Badge as default }\n',
+    'components/ui/index.tsx': 'import { Button } from "./button"\nimport { Badge } from "./badge"\nexport { Dialog } from "./dialog"\nexport { Button, Badge }\nconst x = <i />\n',
+  }, async (cwd) => {
+    const { components } = await scanComponents(cwd, { force: true });
+    assert.deepEqual(components.map((c) => c.id), [
+      'components/ui/badge.jsx#Badge',
+      'components/ui/button.tsx#Button',
+      'components/ui/dialog.tsx#Dialog',
+      'components/ui/dialog.tsx#DialogContent',
+      'components/ui/dialog.tsx#DialogPanel',
+    ]);
+    const [badge, button, , content] = components;
+    assert.deepEqual([badge.isDefaultExport, badge.isNamedExport], [true, false]);
+    assert.deepEqual([button.isDefaultExport, button.isNamedExport], [false, true]);
+    assert.equal(button.line, 24, 'where it is written, not where it is exported');
+    assert.equal(button.description, 'Triggers an action.');
+    assert.equal(button.previewable, false, '@/lib/utils does not resolve in the sandbox');
+    assert.deepEqual(button.props, [
+      { name: 'variant', optional: true, type: "'default' | 'outline-soft'" },
+      { name: 'size', optional: true, type: "'default' | 'sm' | '2'" },
+      { name: 'loading', optional: true, type: 'boolean' },
+      { name: 'asChild', optional: true, type: 'boolean' },
+    ]);
+    assert.deepEqual(content.props, [
+      { name: 'inset', optional: true, type: 'boolean' },
+      { name: 'onClose', optional: true, type: '(why: "esc" | "click") => void' },
+    ]);
+  });
+});
+
+test('async server components are indexed', async () => {
+  await withTempRepo({
+    'app/Stats.tsx': 'export default async function Stats() { return <p /> }',
+    'app/Feed.tsx': 'export async function Feed({ limit }: { limit?: number }) { return <p /> }',
+  }, async (cwd) => {
+    const { components } = await scanComponents(cwd, { force: true });
+    assert.deepEqual(components.map((c) => [c.name, c.isDefaultExport, c.props.map((p) => p.name)]), [['Feed', false, ['limit']], ['Stats', true, []]]);
+  });
+});

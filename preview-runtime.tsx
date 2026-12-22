@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Babel from '@babel/standalone';
 import { capture } from './preview/screenshot';
-import { elementInfo as describeElement, measurePins } from './lib/elementInfo.js';
+import { elementInfo as describeElement, measurePins, styleTargets } from './lib/elementInfo.js';
 import '@tailwindcss/browser';
 
 const rootElement = document.getElementById('root');
@@ -179,7 +179,7 @@ document.addEventListener('click', (event) => {
   event.stopPropagation();
   const target = event.target as HTMLElement | null;
   if (!target || target === highlight || target.parentNode === highlight) return;
-  post({ type: 'select', info: elementInfo(target) });
+  post({ type: 'select', info: elementInfo(target), targets: styleTargets(target, rootElement as HTMLElement) });
 }, true);
 
 /** Whether something under `start` can still scroll by (dx, dy). */

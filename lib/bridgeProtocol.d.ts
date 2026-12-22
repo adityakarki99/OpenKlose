@@ -1,4 +1,4 @@
-import type { PinPosition, SelectedElementInfo } from '../types';
+import type { PinPosition, SelectedElementInfo, StyleTarget } from '../types';
 
 export const BRIDGE_VERSION: number;
 export const CANVAS_TYPES: readonly string[];
@@ -21,7 +21,7 @@ export type CanvasMessage =
 /** Page -> canvas. */
 export type BridgeMessage =
   | { klose: 'bridge'; nonce: string; type: 'klose:ready'; version: number }
-  | { klose: 'bridge'; nonce: string; type: 'elementSelected'; info: SelectedElementInfo }
+  | { klose: 'bridge'; nonce: string; type: 'elementSelected'; info: SelectedElementInfo; targets?: StyleTarget[] }
   | { klose: 'bridge'; nonce: string; type: 'pins'; pins: PinPosition[] }
   | { klose: 'bridge'; nonce: string; type: 'captured'; id: string; dataUrl?: string; message?: string }
   | { klose: 'bridge'; nonce: string; type: 'contentSize'; width: number; height: number };

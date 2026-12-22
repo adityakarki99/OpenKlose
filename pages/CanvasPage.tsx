@@ -22,18 +22,18 @@ import { Toast, ToastMessage } from '../components/Canvas/Toast';
 import { ShortcutsDialog } from '../components/Canvas/ShortcutsDialog';
 import VerticalNavigationBar from '../components/Canvas/VerticalNavigationBar';
 import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
-import { FeedbackTray, TRAY_INSET, TRAY_OPEN_WIDTH, TrayScope } from '../components/Sidebar/FeedbackTray';
+import { FeedbackTray, trayStartsOpen, TRAY_INSET, TRAY_OPEN_WIDTH, TrayScope } from '../components/Sidebar/FeedbackTray';
 import { ProjectContextPanel } from '../components/Sidebar/ProjectContextPanel';
 import { Check, Copy, Loader2, X } from 'lucide-react';
 import { clamp, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
 import { targetedNodeId, targetingReason } from '../lib/targeting.js';
-import { boundsOf, fitView, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
+import { boundsOf, CANVAS_MARGIN, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { markSent, triageSummaryLine } from '../lib/feedback.js';
-import { mergeSketches } from '../lib/merge.js';
+import { mergeSketches, same } from '../lib/merge.js';
 import { settleApproval } from '../server/storeCore.js';
 import { useHistory } from '../hooks/useHistory';
-import { usePersistence, PersistenceData } from '../hooks/usePersistence';
+import { recoverUnsaved, usePersistence, PersistenceData } from '../hooks/usePersistence';
 
 /** The subset of a pointer event the drag/resize math needs. */
 interface PointerSample {
@@ -54,12 +54,17 @@ const FRAME_LIMITS = {
 
 const TRAY_STORAGE_KEY = 'klose.feedbackTray';
 
+/** What floats over the canvas's left edge (the tool rail, then a selected sketch's size controls), above a sketch (its toolbar) and at the bottom (zoom). */
+const RAIL_CLEARANCE = 160;
+const TOOLBAR_CLEARANCE = 56;
+const ZOOM_CLEARANCE = 60;
+
 /** Whether the feedback tray was left open. Remembered per browser, not per project. */
 function readTrayOpen(): boolean {
   try {
-    return window.localStorage.getItem(TRAY_STORAGE_KEY) !== 'collapsed';
+    return trayStartsOpen(window.localStorage.getItem(TRAY_STORAGE_KEY));
   } catch {
-    return true;
+    return trayStartsOpen(null);
   }
 }
 
@@ -130,6 +135,9 @@ const CanvasPage: React.FC = () => {
   // (`inspectingNodeId`), and simply focusing the comment composer
   // (`composerNodeId`), so the common case needs no mode switch at all.
   const [inspectingNodeId, setInspectingNodeId] = useState<string | null>(null);
+  // The sketch being restyled, and where the tray makes room for its Style panel.
+  const [stylingNodeId, setStylingNodeId] = useState<string | null>(null);
+  const [styleDock, setStyleDock] = useState<HTMLElement | null>(null);
   const [composerNodeId, setComposerNodeId] = useState<string | null>(null);
   const [pendingElement, setPendingElement] = useState<SelectedElementInfo | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -141,7 +149,7 @@ const CanvasPage: React.FC = () => {
   const [trayScope, setTrayScope] = useState<TrayScope>('sketch');
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
   // The tray floats over the canvas, so the canvas and file bar keep the full
-  // width; only the toasts at the bottom steer clear of it.
+  // width; fitting, new sketches and toasts steer clear of it.
   const trayClearance = trayOpen ? TRAY_OPEN_WIDTH + TRAY_INSET * 2 : 0;
 
   const setTrayOpen = (open: boolean) => {
@@ -165,20 +173,54 @@ const CanvasPage: React.FC = () => {
 
   const saveDataRef = useRef(saveData);
   saveDataRef.current = saveData;
-  // What this tab last knew to be on disk: its load, its last save, or the
-  // last version it took in from the agent. Merges are three-way against it.
-  const baseRef = useRef<PersistenceData | null>(null);
-
-  const { saveStatus, saveNow, markSaved, isDirty } = usePersistence({
+  const { saveStatus, saveNow, markSaved, readBetweenSaves, baseRef, isDirty } = usePersistence({
     projectId: projectId || null,
     data: saveData,
     enabled: !pageLoading,
-    onSaved: (saved) => {
-      baseRef.current = saved;
-    },
+    onSaved: (sent, stored) => takeInRef.current(sent, stored),
   });
 
+  // A version of the project from disk, merged into what's on screen against
+  // `base`, the version this tab last knew.
+  const takeInRef = useRef<(base: PersistenceData, project: Project) => void>(() => {});
+  takeInRef.current = (base, project) => {
+    const incoming = toSaveData(project);
+    // Our own save coming back, or nothing new.
+    if (same(incoming, base) && !project.kept?.length) return;
+
+    const local = saveDataRef.current;
+    const { nodes: merged, kept } = mergeSketches({ base: base.nodes, local: local.nodes, incoming: incoming.nodes });
+    // Project-level fields: the incoming value, unless edited here since.
+    const pick = <K extends keyof PersistenceData>(key: K): PersistenceData[K] =>
+      same(local[key], base[key]) ? incoming[key] : local[key];
+    const changes = diffSketches(local.nodes, merged);
+
+    // Disk now holds `incoming`; whatever was kept from here still differs
+    // from it, so autosave writes just that back.
+    markSaved(incoming);
+    // The agent's version replaces history: undo must not quietly revert what
+    // it wrote (and autosave the revert).
+    if (!same(merged, local.nodes)) resetNodes(merged);
+    setProjectName(pick('name'));
+    setDesignSystemPrompt(pick('designSystemPrompt'));
+    setProjectContext(pick('projectContext'));
+    const overruled = new Set([...kept, ...(project.kept || [])]).size;
+    if (changes.length || overruled) announceRef.current(changes, overruled);
+  };
+
   const isSaving = saveStatus === 'saving';
+  // A failed save must not be a small red icon in the corner.
+  const saveNowRef = useRef(saveNow);
+  saveNowRef.current = saveNow;
+  useEffect(() => {
+    if (saveStatus === 'error') {
+      showToast({
+        message: "Couldn't save. Your changes are still in this tab.",
+        tone: 'error',
+        action: { label: 'Try again', onClick: () => void saveNowRef.current() },
+      });
+    } else if (saveStatus === 'saved') setToast((t) => (t?.tone === 'error' ? null : t));
+  }, [saveStatus, showToast]);
 
   // Tells the file bar that project data on disk may have changed, so it
   // re-reads each open file's name, comment count and repo state.
@@ -230,6 +272,7 @@ const CanvasPage: React.FC = () => {
 
     const loadProject = async () => {
       try {
+        await recoverUnsaved(projectId);
         const project = await getProject(projectId);
         const loaded = toSaveData(project);
         setProjectName(loaded.name);
@@ -238,12 +281,16 @@ const CanvasPage: React.FC = () => {
         setDesignSystemPrompt(loaded.designSystemPrompt);
         setProjectContext(loaded.projectContext);
         // What was just read is what's on disk, so opening a file saves nothing.
-        baseRef.current = loaded;
         markSaved(loaded);
         setPageLoading(false);
       } catch (err) {
         console.error('Failed to load project:', err);
-        setLoadError('Failed to load project');
+        // fetch throws a TypeError when nothing answers at all.
+        setLoadError(
+          err instanceof TypeError
+            ? "Klose's server isn't answering. Check that it is still running in your terminal, then try again."
+            : err instanceof Error && err.message ? err.message : "Klose couldn't read it."
+        );
         setPageLoading(false);
       }
     };
@@ -256,33 +303,12 @@ const CanvasPage: React.FC = () => {
     if (!projectId) return;
     return subscribeProjectChanges(() => {
       setFilesRefreshKey((k) => k + 1);
-      getProject(projectId)
-        .then((project) => {
-          const base = baseRef.current;
-          if (!base) return;
-          const incoming = toSaveData(project);
-          // Our own save coming back, or nothing new.
-          if (JSON.stringify(incoming) === JSON.stringify(base)) return;
-
-          const local = saveDataRef.current;
-          const { nodes: merged, kept } = mergeSketches({ base: base.nodes, local: local.nodes, incoming: incoming.nodes });
-          // Project-level fields: the incoming value, unless edited here since.
-          const pick = <K extends keyof PersistenceData>(key: K): PersistenceData[K] =>
-            JSON.stringify(local[key]) === JSON.stringify(base[key]) ? incoming[key] : local[key];
-          const changes = diffSketches(local.nodes, merged);
-
-          baseRef.current = incoming;
-          // Disk now holds `incoming`; whatever was kept from here still
-          // differs from it, so autosave writes just that back.
-          markSaved(incoming);
-          // The agent's version replaces history: undo must not quietly
-          // revert what it wrote (and autosave the revert).
-          resetNodes(merged);
-          setProjectName(pick('name'));
-          setDesignSystemPrompt(pick('designSystemPrompt'));
-          setProjectContext(pick('projectContext'));
-          if (changes.length || kept.length) announceRef.current(changes, kept.length);
-        })
+      readBetweenSaves(
+        () => getProject(projectId),
+        (project) => {
+          if (baseRef.current) takeInRef.current(baseRef.current, project);
+        }
+      )
         .catch(() => {
           // Ignore — the next successful poll/save will reconcile.
         });
@@ -292,13 +318,11 @@ const CanvasPage: React.FC = () => {
   // --- Helpers ---
   const smartPlaceNode = (width: number, height: number): { x: number; y: number } => {
     if (canvasRef.current) {
-      const viewportX = canvasRef.current.scrollLeft;
-      const viewportY = canvasRef.current.scrollTop;
-      const viewportW = canvasRef.current.clientWidth;
-      const viewportH = canvasRef.current.clientHeight;
+      const { scrollLeft, scrollTop } = currentView();
+      const free = freeArea(viewportSize(), insets);
 
-      const centerX = (viewportX + viewportW / 2) / zoom - width / 2;
-      const centerY = (viewportY + viewportH / 2) / zoom - height / 2;
+      const centerX = Math.max(0, (scrollLeft + free.x + free.width / 2) / zoom - width / 2);
+      const centerY = Math.max(0, (scrollTop + free.y + free.height / 2) / zoom - height / 2);
 
       const isOccupied = nodes.some((n) => Math.abs(n.x - centerX) < 20 && Math.abs(n.y - centerY) < 20);
 
@@ -330,6 +354,19 @@ const CanvasPage: React.FC = () => {
     // settleApproval: editing a flow frame's code takes back its approval (the server does the same).
     setNodes((prev) => prev.map((n) => (n.id === id ? settleApproval(n, { ...n, ...updates, updatedAt: Date.now() }) : n)));
   };
+
+  // A style change is saved at once, not after the autosave pause: a sketch
+  // drawn by the dev server only shows it once its file is rewritten.
+  const saveStyleRef = useRef(false);
+  const handleStyleCode = (id: string, code: string) => {
+    saveStyleRef.current = true;
+    handleUpdateNode(id, { code });
+  };
+  useEffect(() => {
+    if (!saveStyleRef.current) return;
+    saveStyleRef.current = false;
+    void saveNow();
+  }, [nodes, saveNow]);
 
   /**
    * Resizes a sketch frame, keeping it inside the canvas and above the minimum.
@@ -367,11 +404,24 @@ const CanvasPage: React.FC = () => {
     window.requestAnimationFrame(() => composerRef.current?.focus());
   };
 
-  /** The toolbar's Comment button: pick an element, then write about it. */
+  /** The toolbar's Comment button: pick an element, then write about it. Pressed again, it stops. */
   const handleStartComment = (id: string) => {
+    if (inspectingNodeId === id) {
+      setInspectingNodeId(null);
+      return;
+    }
+    setStylingNodeId(null);
     setSelectedNodeId(id);
     setInspectingNodeId(id);
     setTrayOpen(true);
+  };
+
+  /** The toolbar's Style button: restyle an element with the repo's tokens. */
+  const handleToggleStyle = (id: string) => {
+    const on = stylingNodeId !== id;
+    setInspectingNodeId(null);
+    setPendingElement(null);
+    setStylingNodeId(on ? id : null);
   };
 
   const handleAddComment = (nodeId: string, text: string, element: SelectedElementInfo | null) => {
@@ -389,6 +439,24 @@ const CanvasPage: React.FC = () => {
   };
 
   const handleDeleteComment = (nodeId: string, commentId: string) => {
+    const before = nodesRef.current.find((n) => n.id === nodeId)?.comments || [];
+    const index = before.findIndex((c) => c.id === commentId);
+    if (index < 0) return;
+    const comment = before[index];
+    showToast({
+      message: 'Deleted the comment.',
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          setNodes((prev) =>
+            prev.map((n) => {
+              const now = n.comments || [];
+              if (n.id !== nodeId || now.some((c) => c.id === commentId)) return n;
+              return { ...n, comments: [...now.slice(0, index), comment, ...now.slice(index)], updatedAt: Date.now() };
+            })
+          ),
+      },
+    });
     setNodes((prev) =>
       prev.map((n) =>
         n.id === nodeId ? { ...n, comments: (n.comments || []).filter((c) => c.id !== commentId), updatedAt: Date.now() } : n
@@ -408,6 +476,7 @@ const CanvasPage: React.FC = () => {
   // Reset targeting/pending-element state whenever the selected sketch changes.
   useEffect(() => {
     setInspectingNodeId(null);
+    setStylingNodeId(null);
     setComposerNodeId(null);
     setPendingElement(null);
     setActiveComment((prev) => (prev && prev.nodeId === selectedNodeId ? prev : null));
@@ -551,15 +620,15 @@ const CanvasPage: React.FC = () => {
     const node = nodesRef.current.find((n) => n.id === id);
     if (node && canvasRef.current) {
       setSelectedNodeId(id);
-      const viewportW = canvasRef.current.clientWidth;
-      const viewportH = canvasRef.current.clientHeight;
-      const nodeCenterX = node.x + node.width / 2;
-      const nodeCenterY = node.y + node.height / 2;
-      canvasRef.current.scrollTo({
-        left: nodeCenterX * zoomRef.current - viewportW / 2,
-        top: nodeCenterY * zoomRef.current - viewportH / 2,
-        behavior: 'smooth',
-      });
+      const free = freeArea(viewportSize(), insets);
+      applyView(
+        {
+          zoom: zoomRef.current,
+          scrollLeft: (node.x + node.width / 2) * zoomRef.current - free.x - free.width / 2,
+          scrollTop: (node.y + node.height / 2) * zoomRef.current - free.y - free.height / 2,
+        },
+        true
+      );
     }
   };
 
@@ -572,23 +641,26 @@ const CanvasPage: React.FC = () => {
     const el = canvasRef.current;
     if (!el) return;
     const z = zoomRef.current;
-    setViewRect({ x: el.scrollLeft / z, y: el.scrollTop / z, width: el.clientWidth / z, height: el.clientHeight / z });
+    setViewRect({ x: (el.scrollLeft - CANVAS_MARGIN.left) / z, y: (el.scrollTop - CANVAS_MARGIN.top) / z, width: el.clientWidth / z, height: el.clientHeight / z });
   }, []);
 
+  // Views are in the canvas's space; the element's scroll starts a margin earlier.
   const currentView = () => ({
     zoom: zoomRef.current,
-    scrollLeft: canvasRef.current?.scrollLeft || 0,
-    scrollTop: canvasRef.current?.scrollTop || 0,
+    scrollLeft: (canvasRef.current?.scrollLeft || 0) - CANVAS_MARGIN.left,
+    scrollTop: (canvasRef.current?.scrollTop || 0) - CANVAS_MARGIN.top,
   });
 
   const applyView = (view: { zoom: number; scrollLeft: number; scrollTop: number }, smooth = false) => {
     const el = canvasRef.current;
     if (!el) return;
+    const left = view.scrollLeft + CANVAS_MARGIN.left;
+    const top = view.scrollTop + CANVAS_MARGIN.top;
     if (Math.abs(view.zoom - zoomRef.current) < 1e-6) {
-      el.scrollTo({ left: view.scrollLeft, top: view.scrollTop, behavior: smooth ? 'smooth' : 'auto' });
+      el.scrollTo({ left, top, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' });
       return;
     }
-    pendingScrollRef.current = { left: view.scrollLeft, top: view.scrollTop };
+    pendingScrollRef.current = { left, top };
     zoomRef.current = view.zoom;
     setZoom(view.zoom);
   };
@@ -605,23 +677,32 @@ const CanvasPage: React.FC = () => {
   }, [zoom, pageLoading, updateViewRect]);
 
   const viewCenter = () => ({ x: (canvasRef.current?.clientWidth || 0) / 2, y: (canvasRef.current?.clientHeight || 0) / 2 });
-  const zoomBy = (direction: 1 | -1) => applyView(zoomAround(currentView(), stepZoom(zoomRef.current, direction), viewCenter()));
-  const resetZoom = () => applyView(zoomAround(currentView(), 1, viewCenter()));
+  const zoomBy = (direction: 1 | -1) => applyView(zoomAround(currentView(), stepZoom(zoomRef.current, direction), viewCenter(), CANVAS_MARGIN));
+  const resetZoom = () => applyView(zoomAround(currentView(), 1, viewCenter(), CANVAS_MARGIN));
   const viewportSize = () => ({ width: canvasRef.current?.clientWidth || 0, height: canvasRef.current?.clientHeight || 0 });
-  const fitAll = () => {
+  // Fitting means in view, not behind the rail, the tray or the zoom control.
+  const insets = { left: RAIL_CLEARANCE, top: TOOLBAR_CLEARANCE, right: trayClearance, bottom: ZOOM_CLEARANCE };
+  const fitAll = (smooth = true) => {
     const bounds = boundsOf(nodesRef.current);
-    if (bounds) applyView(fitView(bounds, viewportSize()), true);
+    if (bounds) applyView(fitView(bounds, viewportSize(), { padding: 24, insets, margin: CANVAS_MARGIN }), smooth);
   };
+  // A file opens with everything on it in view.
+  useLayoutEffect(() => {
+    if (pageLoading || loadError) return;
+    if (nodesRef.current.length) fitAll(false);
+    else applyView({ zoom: zoomRef.current, scrollLeft: 0, scrollTop: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageLoading, loadError]);
   const fitNode = (id: string) => {
     const node = nodesRef.current.find((n) => n.id === id);
     if (!node) return;
     setSelectedNodeId(id);
-    applyView(fitView(node, viewportSize(), { padding: 96 }), true);
+    applyView(fitView(node, viewportSize(), { padding: 72, insets, margin: CANVAS_MARGIN }), true);
   };
   const navigateTo = (x: number, y: number) => {
     const el = canvasRef.current;
     if (!el) return;
-    el.scrollTo({ left: x * zoomRef.current - el.clientWidth / 2, top: y * zoomRef.current - el.clientHeight / 2 });
+    applyView({ zoom: zoomRef.current, scrollLeft: x * zoomRef.current - el.clientWidth / 2, scrollTop: y * zoomRef.current - el.clientHeight / 2 });
   };
 
   // ⌘/Ctrl + wheel (and trackpad pinch, which browsers report the same way)
@@ -643,7 +724,7 @@ const CanvasPage: React.FC = () => {
       const rect = el.getBoundingClientRect();
       const delta = Math.max(-30, Math.min(30, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY));
       const next = zoomRef.current * Math.exp(-delta * 0.01);
-      applyView(zoomAround(currentView(), next, { x: e.clientX - rect.left, y: e.clientY - rect.top }));
+      applyView(zoomAround(currentView(), next, { x: e.clientX - rect.left, y: e.clientY - rect.top }, CANVAS_MARGIN));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -682,7 +763,7 @@ const CanvasPage: React.FC = () => {
         onClick: () => {
           if (ids.length === 1) return fitNode(ids[0]);
           const bounds = boundsOf(nodesRef.current.filter((n) => ids.includes(n.id)));
-          if (bounds) applyView(fitView(bounds, viewportSize()), true);
+          if (bounds) applyView(fitView(bounds, viewportSize(), { padding: 24, insets, margin: CANVAS_MARGIN }), true);
         },
       },
     });
@@ -775,7 +856,8 @@ const CanvasPage: React.FC = () => {
 
   const handlePointerUp = () => {
     if ((dragState.isDragging || resizeState.isResizing) && dragStartNodesRef.current.length > 0) {
-      commitToHistory(dragStartNodesRef.current);
+      // A plain click moved nothing, so there is nothing to undo.
+      if (interactionMovedRef.current) commitToHistory(dragStartNodesRef.current);
       dragStartNodesRef.current = [];
     }
     // A real drag/resize just happened — the native "click" event that follows
@@ -876,8 +958,11 @@ const CanvasPage: React.FC = () => {
     // A field that already handled the key (e.g. Escape dropping a picked element) wins.
     if (showShortcuts || e.defaultPrevented) return;
     if (e.key === 'Escape') {
-      // Escape closes the innermost thing first: a comment popup, then the selection.
-      if (activeComment) setActiveComment(null);
+      // Escape closes the innermost thing first: a panel or popup, then a mode, then the selection.
+      if (isContextPopUpOpen) setIsContextPopUpOpen(false);
+      else if (activeComment) setActiveComment(null);
+      else if (stylingNodeId) setStylingNodeId(null);
+      else if (inspectingNodeId) setInspectingNodeId(null);
       else setSelectedNodeId(null);
       return;
     }
@@ -938,6 +1023,9 @@ const CanvasPage: React.FC = () => {
     } else if (key === 'c' && !e.shiftKey) {
       e.preventDefault();
       handleStartComment(selectedNodeId);
+    } else if (key === 's' && !e.shiftKey) {
+      e.preventDefault();
+      handleToggleStyle(selectedNodeId);
     } else if (e.key.startsWith('Arrow')) {
       e.preventDefault();
       const step = e.shiftKey ? GRID_SIZE * 10 : GRID_SIZE;
@@ -957,7 +1045,7 @@ const CanvasPage: React.FC = () => {
   if (pageLoading) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-app-bg">
-        <Loader2 size={32} className="animate-spin text-indigo-500" />
+        <Loader2 size={32} className="animate-spin text-blue-500" />
       </div>
     );
   }
@@ -965,13 +1053,26 @@ const CanvasPage: React.FC = () => {
   if (loadError) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-app-bg">
-        <p className="text-red-400 text-lg">{loadError}</p>
-        <button
-          onClick={() => navigate('/projects')}
-          className="px-6 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition-colors"
-        >
-          Back to Projects
-        </button>
+        <div className="max-w-md space-y-1 px-6 text-center">
+          <h1 className="text-lg font-semibold text-app-primary">This file didn't open</h1>
+          <p role="alert" className="text-sm leading-relaxed text-app-secondary">{loadError}</p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-10 rounded-lg bg-blue-600 px-4 text-[13px] font-semibold text-white hover:bg-blue-500"
+          >
+            Try again
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/projects')}
+            className="h-10 rounded-lg border border-app-border px-4 text-[13px] font-medium text-app-secondary hover:bg-app-surface-muted/10 hover:text-app-primary"
+          >
+            All files
+          </button>
+        </div>
       </div>
     );
   }
@@ -1013,11 +1114,13 @@ const CanvasPage: React.FC = () => {
 
         {isContextPopUpOpen && (
           <div
-            className="absolute left-24 z-[100] flex h-[600px] max-h-[80vh] w-[400px] flex-col overflow-hidden rounded-2xl border border-app-border bg-app-surface-elevated shadow-2xl animate-in fade-in slide-in-from-left-4 duration-300"
+            role="dialog"
+            aria-label="Project context"
+            className="absolute z-[100] flex h-fit max-h-[80vh] w-[min(400px,calc(100vw-120px))] flex-col overflow-hidden rounded-2xl border border-app-border bg-app-surface-elevated shadow-2xl animate-in fade-in slide-in-from-left-4 duration-300"
             style={{ top: FILE_BAR_HEIGHT + 24, left: 104 }}
           >
             <div className="flex items-center justify-between border-b border-app-border bg-app-surface-soft/60 px-4 py-3">
-              <span className="text-xs font-bold uppercase tracking-widest text-app-muted">Project Context</span>
+              <h2 className="text-[13px] font-semibold text-app-primary">Project context</h2>
               <button
                 onClick={() => setIsContextPopUpOpen(false)}
                 className="rounded-lg p-1 text-app-subtle transition-colors hover:bg-app-surface-muted/10 hover:text-app-primary"
@@ -1042,14 +1145,25 @@ const CanvasPage: React.FC = () => {
           onPointerDown={handleCanvasPointerDown}
           onScroll={updateViewRect}
         >
-          <div style={{ width: CANVAS_WIDTH * zoom, height: CANVAS_HEIGHT * zoom }} className="relative">
+          <div
+            style={{
+              width: CANVAS_WIDTH * zoom + CANVAS_MARGIN.left,
+              height: CANVAS_HEIGHT * zoom + CANVAS_MARGIN.top,
+              paddingLeft: CANVAS_MARGIN.left,
+              paddingTop: CANVAS_MARGIN.top,
+            }}
+            className="relative"
+          >
             <div
               style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, transform: `scale(${zoom})`, transformOrigin: '0 0' }}
               className="relative"
             >
               <div
-                className="absolute inset-0 pointer-events-none"
+                className="absolute bottom-0 right-0 pointer-events-none"
                 style={{
+                  // The dots run on through the margin, in step with the grid.
+                  left: -Math.ceil(CANVAS_MARGIN.left / zoom / GRID_SIZE) * GRID_SIZE,
+                  top: -Math.ceil(CANVAS_MARGIN.top / zoom / GRID_SIZE) * GRID_SIZE,
                   backgroundImage: 'radial-gradient(rgb(var(--app-grid-dot) / 0.42) 0.75px, transparent 0.75px)',
                   backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
                   opacity: 0.4,
@@ -1108,6 +1222,13 @@ const CanvasPage: React.FC = () => {
                   activeCommentId={activeComment?.nodeId === node.id ? activeComment.commentId : null}
                   showThread={!trayOpen}
                   onUpdate={handleUpdateNode}
+                  toolbarRoom={selectedNodeId === node.id ? (viewRect.x + viewRect.width - node.x) * zoom - trayClearance - 8 : undefined}
+                  styling={stylingNodeId === node.id}
+                  styleDock={styleDock}
+                  onToggleStyle={() => handleToggleStyle(node.id)}
+                  onStopStyle={() => setStylingNodeId((id) => (id === node.id ? null : id))}
+                  onKeyboardSelect={setSelectedNodeId}
+                  onStyleCode={handleStyleCode}
                   onResize={handleResizeNode}
                   onPinClick={handlePinClick}
                   onOpenInTray={() => setTrayOpen(true)}
@@ -1156,7 +1277,7 @@ const CanvasPage: React.FC = () => {
               onZoomIn={() => zoomBy(1)}
               onZoomOut={() => zoomBy(-1)}
               onReset={resetZoom}
-              onFit={fitAll}
+              onFit={() => fitAll()}
               canFit={nodes.length > 0}
             />
           </div>
@@ -1194,6 +1315,8 @@ const CanvasPage: React.FC = () => {
           onComposerFocusChange={(focused) => setComposerNodeId(focused && selectedNode ? selectedNode.id : null)}
           jevAvailable={jevAvailable}
           onTriage={handleTriage}
+          styling={!!selectedNodeId && stylingNodeId === selectedNodeId}
+          onStyleDock={setStyleDock}
         />
       )}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}

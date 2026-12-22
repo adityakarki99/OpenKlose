@@ -136,7 +136,7 @@ test('a sketch the agent pushes appears on the open share, and a mark the user m
     await page.getByText('Pricing table', { exact: true }).first().waitFor({ timeout: 10000 });
 
     // The user copies the comment for the agent: the canvas marks it sent, and the mark goes out.
-    await page.getByRole('button', { name: /^Copy 1 new comment$/ }).click();
+    await page.getByRole('button', { name: /^Copy 1 new for agent$/ }).click();
     await eventually(async () => {
       const current = await agent.client.fetch(agent.id);
       const bundle = await decryptBundle(agent.key, current.payload);
@@ -184,11 +184,11 @@ test('offline edits survive reload, sync after reconnect, and can be restored fr
     await page.goto(`${origin}/#/s/${agent.id}/${agent.key}`);
     await page.getByText('Offline card',{exact:true}).first().waitFor();
     await page.route('**/api/share/**', route=>route.abort());
-    await page.getByRole('button',{name:/^Copy 1 new comment$/}).click();
+    await page.getByRole('button',{name:/^Copy 1 new for agent$/}).click();
     await page.getByTestId('online-status').getByRole('status').filter({hasText:'Offline'}).waitFor({timeout:15000});
     await page.reload();
     await page.getByText('Offline card',{exact:true}).first().waitFor({timeout:15000});
-    await page.getByRole('button',{name:/^Copy 1 open comment again$/}).waitFor();
+    await page.getByRole('button',{name:/^Copy 1 again for agent$/}).waitFor();
     await page.unroute('**/api/share/**');
     await eventually(async()=>{
       const bundle=await decryptBundle(agent.key,(await agent.client.fetch(agent.id)).payload);

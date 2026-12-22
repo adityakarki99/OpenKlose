@@ -89,12 +89,12 @@ test('a bridged card picks an element, pins the comment, and the pin survives a 
   await select(page, node);
   const comment = page.getByRole('button', { name: 'Comment', exact: true });
   await comment.waitFor();
-  await page.waitForFunction(() => !document.querySelector('[data-testid="pick-unavailable"]'));
   await comment.click();
+  await page.getByText('Click an element in the sketch to comment on just that.').waitFor();
   const frame = page.frameLocator(`[data-node-id="${node.id}"] iframe`);
   await frame.locator('#target').click();
   // The pick lands in the composer as the element being commented on.
-  await page.getByRole('button', { name: 'Element for the next comment' }).waitFor();
+  await page.getByRole('img', { name: 'Element for the next comment' }).waitFor();
   const composer = page.getByLabel(/^Comment on Bridged/);
   await composer.fill('Make this bigger');
   await page.getByRole('button', { name: 'Add comment' }).click();
@@ -141,13 +141,13 @@ test('a bridged card writes a snapshot after it loads', { skip }, async () => {
   await page.close();
 });
 
-test('a page without the bridge stays a plain frame: pick is disabled with a hint', { skip }, async () => {
+test('a page without the bridge stays a plain frame: the comment box says how to point into it', { skip }, async () => {
   const { page, node } = await open({ name: 'Plain', url: `http://127.0.0.1:${appPort}/plain` });
   await select(page, node);
   const pick = page.getByTestId('pick-unavailable');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await pick.waitFor();
-  assert.equal(await pick.isDisabled(), true);
-  assert.match(await pick.getAttribute('title'), /klose-bridge\.js/);
+  assert.match(await pick.innerText(), /klose-bridge\.js/);
   const frame = page.frameLocator(`[data-node-id="${node.id}"] iframe`);
   await frame.locator('#target').waitFor();
   await page.close();

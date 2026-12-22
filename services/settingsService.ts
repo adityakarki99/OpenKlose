@@ -2,8 +2,11 @@ import type { UserSettings } from '../types';
 
 const STORAGE_KEY = 'klosa_settings';
 
+/** Until the person picks a theme here, Klose follows the one their system uses. */
+const systemTheme = (): UserSettings['themeMode'] => (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
 export const DEFAULT_SETTINGS: UserSettings = {
-  themeMode: 'dark',
+  themeMode: systemTheme(),
   cssLogicalProperties: false,
   rtlDirection: false,
 };

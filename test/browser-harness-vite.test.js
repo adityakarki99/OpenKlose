@@ -140,12 +140,11 @@ test('a sketch renders through the Vite dev server with its real imports, and an
   await card.click({ position: { x: 200, y: 16 } });
   const comment = page.getByRole('button', { name: 'Comment', exact: true });
   await comment.waitFor();
-  await page.waitForFunction(() => !document.querySelector('[data-testid="pick-unavailable"]'));
   await comment.click();
   // The page shows a crosshair once the bridge has been told to pick.
   await frame.locator('html[style*="crosshair"]').waitFor();
   await frame.locator('#target').click();
-  await page.getByRole('button', { name: 'Element for the next comment' }).waitFor();
+  await page.getByRole('img', { name: 'Element for the next comment' }).waitFor();
   await page.getByLabel(/^Comment on Pricing sketch/).fill('Make this primary');
   await page.getByRole('button', { name: 'Add comment' }).click();
   await page.getByRole('button', { name: /^Comment 1: Make this primary/ }).waitFor();

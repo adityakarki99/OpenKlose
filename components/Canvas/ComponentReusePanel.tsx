@@ -30,16 +30,16 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
   const result = state?.code === code ? state.result : undefined;
   const error = state?.code === code ? state.error : undefined;
   return (
-    <div role="dialog" aria-label="Component reuse" className="flex max-h-[55vh] w-[min(23rem,80vw)] flex-col gap-2 overflow-auto p-3 text-xs leading-relaxed text-app-muted">
+    <div role="dialog" aria-label="Component reuse" className="flex max-h-[55vh] w-[min(23rem,80vw)] flex-col gap-2 overflow-auto p-3 text-sm leading-snug text-app-muted">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-app-primary">Component reuse</h3>
-        <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded text-app-muted hover:bg-app-surface-muted/10 hover:text-app-primary" aria-label="Close component reuse">
+        <h3 className="text-[15px] font-bold text-app-primary">Component reuse</h3>
+        <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-app-secondary hover:bg-app-surface-soft hover:text-app-primary" aria-label="Close component reuse">
           <X size={14} />
         </button>
       </div>
       <p>Checks JSX in the saved sketch. Suggestions are based on names, not appearance.</p>
       {!result && !error && <p role="status" className="flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Checking…</p>}
-      {error && <p role="alert" className="text-red-400">{error}</p>}
+      {error && <p role="alert" className="font-medium text-app-primary">{error}</p>}
       {result?.truncated && <p>The repo index is incomplete, so some components may be missing.</p>}
       {result?.rows.length === 0 && <p>No component uses or reuse suggestions found.</p>}
       {result && groups.map(([kind, label]) => {
@@ -51,7 +51,7 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
             <ul className="mt-1 space-y-1.5">
               {rows.map((row, index) => (
                 <li key={index}>
-                  <span className="break-all font-mono text-app-primary">{'<'}{row.tag}{'>'}</span>
+                  <span className="break-all font-mono text-xs text-app-primary">{'<'}{row.tag}{'>'}</span>
                   {row.count > 1 && <span> ×{row.count}</span>}
                   {row.line && <span> · line {row.line}</span>}
                   <span className="block break-all">{row.file ? `${row.file}:${row.sourceLine}` : row.source}</span>

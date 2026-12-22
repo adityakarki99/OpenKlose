@@ -32,16 +32,9 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss, duration = 6000 
     <div
       role="status"
       aria-live="polite"
-      className={`pointer-events-auto flex max-w-[min(520px,calc(100vw-32px))] items-center gap-3 rounded-xl border py-2 pl-4 pr-2 text-[13px] shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200 ${
-        toast.tone === 'agent'
-          ? 'border-violet-400/40 bg-app-surface-elevated text-app-primary'
-          : toast.tone === 'error'
-            ? 'border-red-500/50 bg-app-surface-elevated text-app-primary'
-            : 'border-app-border bg-app-surface-elevated text-app-primary'
-      }`}
+      className="slip-in pointer-events-auto flex max-w-[min(560px,calc(100vw-32px))] items-center gap-3 rounded-xl bg-app-primary py-1.5 pl-4 pr-1.5 text-[15px] text-app-surface-elevated"
     >
-      {toast.tone === 'agent' && <span className="h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" aria-hidden="true" />}
-      {toast.tone === 'error' && <AlertTriangle size={15} className="flex-shrink-0 text-red-400" aria-hidden="true" />}
+      {toast.tone === 'error' && <AlertTriangle size={17} className="flex-shrink-0" aria-hidden="true" />}
       <span className="min-w-0 flex-1">{toast.message}</span>
       {toast.action && (
         <button
@@ -50,13 +43,13 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss, duration = 6000 
             toast.action!.onClick();
             onDismiss();
           }}
-          className="flex-shrink-0 rounded-lg px-2.5 py-1 text-[13px] font-semibold text-blue-300 hover:bg-blue-500/10"
+          className="min-h-8 flex-shrink-0 cursor-pointer rounded-lg px-2.5 font-bold underline underline-offset-4 hover:bg-app-surface-elevated/15 focus-visible:-outline-offset-2 focus-visible:outline-app-surface-elevated"
         >
           {toast.action.label}
         </button>
       )}
-      <button type="button" onClick={onDismiss} className="flex-shrink-0 rounded-lg p-1 text-app-muted hover:text-app-primary" aria-label="Dismiss">
-        <X size={14} />
+      <button type="button" onClick={onDismiss} className="grid h-8 w-8 flex-shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-app-surface-elevated/15 focus-visible:-outline-offset-2 focus-visible:outline-app-surface-elevated" aria-label="Dismiss">
+        <X size={16} />
       </button>
     </div>
   );

@@ -31,10 +31,10 @@ const TOKEN_PATTERN = new RegExp(
 
 const TOKEN_CLASS: Record<TokenKind, string> = {
   comment: 'text-app-muted italic',
-  string: 'text-amber-300',
-  keyword: 'text-violet-300',
-  number: 'text-orange-300',
-  tag: 'text-sky-300',
+  string: 'text-app-built',
+  keyword: 'font-semibold text-app-primary',
+  number: 'text-app-primary',
+  tag: 'font-semibold text-app-primary',
   plain: '',
 };
 
@@ -91,40 +91,40 @@ const CodeView: React.FC<CodeViewProps> = ({ code, exportName, filePath, onClose
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-app-border bg-app-surface-soft/60 px-3 py-1.5">
-        <span className="min-w-0 truncate font-mono text-[11px] uppercase tracking-wider text-app-subtle">
+      <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-app-border bg-app-surface-soft px-3 py-1.5">
+        <span className="min-w-0 truncate font-mono text-xs text-app-secondary">
           {filePath || (exportName ? `export ${exportName}` : 'preview source')}
         </span>
         <div className="flex flex-shrink-0 items-center gap-1">
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 min-h-6 rounded-md px-1.5 text-[11px] font-medium text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
+            className="flex items-center gap-1 min-h-6 rounded-md px-1.5 text-[13px] font-semibold text-app-secondary hover:bg-app-surface hover:text-app-primary"
             aria-label="Copy preview code"
           >
-            {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+            {copied ? <Check size={13} /> : <Copy size={13} />}
             {copied ? 'Copied' : 'Copy'}
           </button>
           <button
             onClick={onClose}
-            className="grid h-6 w-6 place-items-center rounded-md text-app-subtle hover:bg-app-surface-muted/10 hover:text-app-primary"
+            className="grid h-6 w-6 place-items-center rounded-md text-app-secondary hover:bg-app-surface hover:text-app-primary"
             aria-label="Back to preview"
           >
-            <X size={12} />
+            <X size={15} />
           </button>
         </div>
       </div>
 
-      <div className="canvas-scroll flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto">
         <div className="flex min-h-full min-w-full">
           <div
             aria-hidden
-            className="sticky left-0 select-none border-r border-app-border bg-app-surface px-2 py-2 text-right font-mono text-[11px] leading-[1.5] text-app-subtle"
+            className="sticky left-0 select-none border-r border-app-border bg-app-surface px-2 py-2 text-right font-mono text-xs leading-[1.5] text-app-subtle"
           >
             {Array.from({ length: lineCount }, (_, i) => (
               <div key={i}>{i + 1}</div>
             ))}
           </div>
-          <pre className="flex-1 px-3 py-2 font-mono text-[11px] leading-[1.5] text-app-secondary">
+          <pre className="flex-1 px-3 py-2 font-mono text-xs leading-[1.5] text-app-secondary">
             <code>
               {tokens.map((token, i) => (
                 <span key={i} className={TOKEN_CLASS[token.kind]}>

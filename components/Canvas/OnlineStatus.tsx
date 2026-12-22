@@ -6,9 +6,9 @@ import { shareUrl, shareApi, shareClient, encryptBundle, makeBundle, newShareKey
 export const onlineLabels = {
   ok: 'Saved online',
   syncing: 'Syncing…',
-  offline: 'Offline — changes queued',
-  gone: 'Link expired — local recovery available',
-  'storage-error': 'Browser recovery failed — keep this tab open',
+  offline: 'Offline, changes queued',
+  gone: 'Link expired, copy kept here',
+  'storage-error': 'Recovery failed, keep this tab open',
 };
 
 export default function OnlineStatus({ pending = false }: { pending?: boolean }) {
@@ -19,16 +19,13 @@ export default function OnlineStatus({ pending = false }: { pending?: boolean })
   if (session?.kind !== 'share' || !session.share) return null;
   const link = shareUrl(session.share.host, session.share.id, session.share.key);
   return (
-    <div
-      className="absolute right-4 top-12 z-40 max-w-sm rounded-lg border border-app-border bg-app-surface-elevated p-3 text-xs shadow-lg"
-      data-testid="online-status"
-    >
-      <button className="min-h-8 text-left" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
-        <span role="status">{pending ? 'Saving changes…' : onlineLabels[status]}</span>
-        <span className="ml-3">{expanded ? 'Close' : 'Details'}</span>
+    <div className="relative" data-testid="online-status">
+      <button type="button" className="btn-quiet min-w-0 max-sm:max-w-44" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+        <span role="status" className="truncate">{pending ? 'Saving changes…' : onlineLabels[status]}</span>
+        <span className="underline underline-offset-2 max-sm:sr-only">{expanded ? 'Close' : 'Details'}</span>
       </button>
       {expanded && (
-        <div className="space-y-3 pt-2">
+        <div className="box slip-in fixed right-2.5 z-50 max-h-[calc(100vh-80px)] w-96 max-w-[calc(100vw-20px)] space-y-3 overflow-y-auto whitespace-normal p-4 text-sm leading-snug" style={{ top: 60 }}>
           <p>Design workspace saved online. GitHub source is read-only; saving here does not commit code.</p>
           <p>
             Anyone with the link can view and edit. The online copy expires after 30 days without changes. Recovery copies stay in this

@@ -64,7 +64,7 @@ import { capture } from './screenshot';
     highlight = document.createElement('div');
     highlight.setAttribute('data-klose-bridge', '');
     highlight.style.cssText =
-      'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #3b82f6;background:rgba(59,130,246,.12);border-radius:2px;display:none;';
+      'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #d6261c;background:rgba(214,38,28,.08);border-radius:2px;display:none;';
     document.documentElement.appendChild(highlight);
     return highlight;
   }
@@ -84,6 +84,10 @@ import { capture } from './screenshot';
       display: 'block',
     });
   }, true);
+
+  document.documentElement.addEventListener('mouseleave', () => {
+    if (highlight) highlight.style.display = 'none';
+  });
 
   document.addEventListener('click', (event) => {
     if (!inspecting) return;

@@ -144,10 +144,11 @@ test("the agent rewriting the sketch drops the pick instead of editing code that
   await page.close();
 });
 
-test('a built card has no Style button: it shows the real file', { skip }, async () => {
+test("a built card can't be styled: it shows the real file", { skip }, async () => {
   const { page, errors } = await open({ status: 'built', builtFilePath: 'src/Panel.tsx' });
-  await page.getByRole('toolbar', { name: 'Panel actions' }).getByRole('button', { name: 'Comment' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Style', exact: true }).count(), 0);
+  await page.getByRole('toolbar', { name: 'Panel actions' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Comment', exact: true }).isEnabled(), true);
+  assert.equal(await page.getByRole('button', { name: 'Style', exact: true }).isDisabled(), true);
   assert.deepEqual(errors, []);
   await page.close();
 });

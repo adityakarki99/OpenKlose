@@ -14,8 +14,7 @@ interface ZoomControlProps {
   className?: string;
 }
 
-const btn =
-  'grid h-8 w-8 place-items-center rounded-lg text-app-secondary transition-colors hover:bg-app-surface-muted/10 hover:text-app-primary disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60';
+const btn = 'btn-icon !min-h-8 !w-8';
 
 /**
  * Zoom out / current zoom / zoom in / fit all. Each control names its shortcut
@@ -26,7 +25,7 @@ export default function ZoomControl({ zoom, onZoomIn, onZoomOut, onReset, onFit,
     <div
       role="group"
       aria-label="Zoom"
-      className={`flex items-center gap-0.5 rounded-xl border border-app-border bg-app-surface-elevated p-1 shadow-xl ${className}`}
+      className={`box flex items-center gap-0.5 p-1 ${className}`}
     >
       <button type="button" className={btn} onClick={onZoomOut} aria-label="Zoom out" title={`Zoom out (${MOD} −)`}>
         <Minus size={15} />
@@ -34,7 +33,7 @@ export default function ZoomControl({ zoom, onZoomIn, onZoomOut, onReset, onFit,
       <button
         type="button"
         onClick={onReset}
-        className="h-8 min-w-[52px] rounded-lg px-1.5 font-mono text-xs font-semibold tabular-nums text-app-primary hover:bg-app-surface-muted/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+        className="h-8 min-w-[50px] cursor-pointer rounded-lg px-1.5 text-sm font-semibold tabular-nums text-app-primary hover:bg-app-surface-soft"
         aria-label={`Zoom ${Math.round(zoom * 100)}%. Reset to 100%`}
         title={`Reset to 100% (${MOD} 0)`}
       >

@@ -17,12 +17,13 @@ const MARGIN = 200;
 
 /**
  * A small overview of every sketch and where the view is. Click or drag in it
- * to move the view. Only shown once there's more than one sketch to find.
+ * to move the view. Only shown while some sketch is out of view.
  */
 export const Minimap: React.FC<MinimapProps> = ({ nodes, selectedNodeId, view, onNavigate }) => {
   const ref = useRef<HTMLDivElement>(null);
   const content = boundsOf([...nodes, view]);
-  if (!content || nodes.length < 2) return null;
+  const inView = (n: ComponentNode) => n.x + n.width > view.x && n.y + n.height > view.y && n.x < view.x + view.width && n.y < view.y + view.height;
+  if (!content || !view.width || nodes.every(inView)) return null;
 
   // Frame the sketches and the current view with some room around them.
   const area = {
@@ -51,7 +52,7 @@ export const Minimap: React.FC<MinimapProps> = ({ nodes, selectedNodeId, view, o
       ref={ref}
       role="img"
       aria-label={`Map of ${nodes.length} sketches. Click to move the view.`}
-      className="relative cursor-pointer overflow-hidden rounded-xl border border-app-border bg-app-surface-elevated/95 shadow-xl"
+      className="box relative cursor-pointer overflow-hidden"
       style={{ width: WIDTH, height: HEIGHT, touchAction: 'none' }}
       onPointerDown={(e) => {
         e.stopPropagation();
@@ -68,14 +69,14 @@ export const Minimap: React.FC<MinimapProps> = ({ nodes, selectedNodeId, view, o
           <span
             key={n.id}
             className={`absolute rounded-[2px] ${
-              n.id === selectedNodeId ? 'bg-blue-400' : n.status === 'built' ? 'bg-emerald-400/60' : 'bg-app-secondary/40'
+              n.id === selectedNodeId ? 'bg-app-primary' : n.status === 'built' ? 'bg-app-built' : 'bg-app-frame'
             }`}
             style={{ ...pos, width: Math.max(3, n.width * scale), height: Math.max(3, n.height * scale) }}
           />
         );
       })}
       <span
-        className="pointer-events-none absolute rounded-sm border border-blue-400/80 bg-blue-400/10"
+        className="pointer-events-none absolute rounded-sm border-2 border-app-primary"
         style={{ ...viewPos, width: view.width * scale, height: view.height * scale }}
       />
     </div>

@@ -144,15 +144,14 @@ test('copying marks comments sent; the agent resolving them shows up', { skip },
   const { page, project, a, errors } = await openCanvas({ comments: [{ id: 'c1', text: 'Bigger heading', createdAt: 1 }] });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await select(page, a.id);
-  // The selected sketch rides in the chat box as a tag, which also filters the list.
-  await page.getByRole('button', { name: 'Show all sketches' }).waitFor();
-  await page.getByRole('button', { name: /^Copy 1 new comment$/ }).click();
+  await page.getByRole('button', { name: /^Copy 1 new for agent$/ }).click();
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(clip, /1\. Bigger heading \[comment c1\]/);
   await eventually(async () => (await store.getProject(cwd, project.id)).nodes[0].comments[0].sentAt, 'sentAt on disk');
 
   await store.resolveComments(cwd, project.id, a.id, ['c1'], { note: 'Now text-2xl' });
   await page.getByText(/resolved 1 comment/).waitFor();
+  await page.getByRole('button', { name: /^Show comments/ }).click();
   await page.getByRole('button', { name: /Resolved · 1/ }).click();
   await page.getByText('Now text-2xl').waitFor();
   assert.deepEqual(errors, []);
@@ -169,6 +168,7 @@ test('each comment copies on its own, and Fit lives in the size panel', { skip }
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await select(page, a.id);
 
+  await page.getByRole('button', { name: /^Comment 2 on the whole sketch: Less padding/ }).click();
   await page.getByRole('button', { name: 'Copy comment 2 for the agent' }).click();
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(clip, /Less padding \[comment c2\]/);
@@ -177,7 +177,7 @@ test('each comment copies on its own, and Fit lives in the size panel', { skip }
     const [c1, c2] = (await store.getProject(cwd, project.id)).nodes[0].comments;
     return c2.sentAt && !c1.sentAt;
   }, 'only c2 marked sent');
-  await page.getByRole('button', { name: /^Copy 1 new comment$/ }).waitFor();
+  await page.getByRole('button', { name: /^Copy 1 new for agent$/ }).waitFor();
 
   // Fitting the frame is a sizing control now, not a toolbar action.
   assert.equal(await page.getByRole('toolbar').getByRole('button', { name: 'Fit frame to preview' }).count(), 0);
@@ -215,13 +215,15 @@ test('delete undoes from the toast; zoom answers keys and a wheel over a preview
   await page.close();
 });
 
-test('white text on a saturated fill stays white in the light theme', { skip }, async () => {
+test('the next step is ink on yellow in both themes', { skip }, async () => {
   const { page, errors } = await openCanvas({ comments: [{ id: 'c1', text: 'Hi', createdAt: 1 }] });
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
-  // The tray's number badge: white on blue/slate.
-  const color = await page.locator('aside[aria-label="Feedback"] span.text-white').first().evaluate((el) => getComputedStyle(el).color);
-  assert.equal(color, 'rgb(255, 255, 255)');
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  const copy = page.getByRole('button', { name: /^Copy 1 new for agent$/ });
+  const look = () => copy.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor].join(' on '));
+  const light = await look();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Switch to dark mode' }).click();
+  await page.locator('html:not(.light)').waitFor({ state: 'attached' });
+  await eventually(async () => (await look()) === light, 'the same button in the dark theme');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -259,7 +261,8 @@ test('with a key: triage labels comments, classify badges the frame, and the tok
     await page.goto(`${jevOrigin}/canvas/${project.id}`);
     await page.locator(`[data-node-id="${a.id}"]`).waitFor();
 
-    // Triage from the tray: the comment gets its chip, the summary says "1 quick".
+    // Triage from the comment list: the comment gets its chip, the summary says "1 quick".
+    await page.getByRole('button', { name: /^Show comments/ }).click();
     await page.getByRole('button', { name: 'Triage' }).click();
     await page.getByText('quick · visual').waitFor();
     await page.getByText('1 quick', { exact: true }).waitFor();
@@ -282,7 +285,7 @@ test('with a key: triage labels comments, classify badges the frame, and the tok
     await page.getByRole('menuitem', { name: 'Check tokens…' }).click();
     await page.getByRole('dialog', { name: 'Token check' }).getByText(/bg-blue-600 → bg-brand-/).waitFor();
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: jevOrigin });
-    await page.getByRole('button', { name: 'Copy for agent' }).click();
+    await page.getByRole('dialog', { name: 'Token check' }).getByRole('button', { name: 'Copy for agent' }).click();
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(clip, /Token check for the "Primary button" sketch/);
     assert.match(clip, /bg-blue-600 → bg-brand-\d+ \(--color-brand-\d+, 90%\)/);

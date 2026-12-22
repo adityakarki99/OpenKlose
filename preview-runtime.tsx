@@ -173,6 +173,10 @@ document.addEventListener('mousemove', (event) => {
   Object.assign(highlight.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, display: 'block' });
 });
 
+document.documentElement.addEventListener('mouseleave', () => {
+  highlight.style.display = 'none';
+});
+
 document.addEventListener('click', (event) => {
   if (!inspecting) return;
   event.preventDefault();

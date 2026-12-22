@@ -114,7 +114,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     } catch {
       // ignore
     }
-    return '#0f172a';
+    return '#ffffff';
   }, []);
 
   const settleCapture = useCallback((id: unknown, settle: (pending: PendingCapture) => void) => {

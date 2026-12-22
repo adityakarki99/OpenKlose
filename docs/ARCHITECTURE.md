@@ -163,10 +163,10 @@ encrypted with a key the link carries in its fragment, on a host that stores cip
   memory, which the tests on both sides run against.
 - Both ends keep the version they last synced (ETag plus project) and run `syncShare`: pull, merge
   three ways against that version, push with `If-Match`, and on 412 merge again on what won.
-  `mergeShared` is `lib/merge.js` (a sketch changed here keeps the local version, the rest take
-  the incoming one, deletions stick) plus one rule of its own: comments on a sketch both sides
-  touched are kept from both, so an agent rewriting a sketch never drops the comment just left on
-  it, and project fields take the incoming value unless edited locally since.
+  `mergeShared` is `lib/merge.js` (a field changed here keeps the local value, the rest take the
+  incoming one, deletions stick, comments from both sides stay) plus one rule of its own: when both
+  sides rewrote a sketch's code, the other version stays on the canvas as a copy. What the CLI
+  writes back is merged once more with anything written locally while it was talking to the host.
 - The CLI (`server/share.js`, `klose share`): `.klose/shares/<projectId>.json` holds the id, key,
   host and last synced version; `.klose/.gitignore` lists `shares/`, since the key is the
   capability. `klose feedback`, `project get` and `project list` pull first; `project update`,
@@ -275,14 +275,22 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   tray and the copied text all number comments by their place among the *open* ones.
 - When the live-update stream brings in a version of the project this tab didn't write, the canvas
   merges it three ways (`lib/merge.js`) against the version it last knew was on disk (its load,
-  last save, or last merge): a sketch edited here since keeps the local version, every other one
-  takes the incoming version, and autosave writes back only what was kept. The merged state
+  last save, or last merge): a field edited here since keeps the local value, everything else takes
+  the incoming one, comments are merged one by one, and autosave writes back only what was kept.
+  Where both sides changed the same field, the toast says the local edit was kept. The merged state
   replaces the undo history, so ⌘Z can't quietly revert the agent's work and autosave the revert.
   `lib/changes.js` then diffs the result against what was on screen: new sketches, new
   code/notes/status, newly resolved comments. Moves and resizes don't count. Changed frames wear a
   badge for a few seconds and a toast says what happened, with a button to fit them into view.
 - Autosave (`hooks/usePersistence.ts`) has no baseline until the page has loaded and called
-  `markSaved`, so opening a file never writes it.
+  `markSaved`, so opening a file never writes it. A save sends only what changed since the baseline
+  (`saveDelta`), with the changed sketches as they were in it (`baseNodes`); both stores merge that
+  into what is on disk by then (`applySave`), and the canvas takes in the answer. So a save already
+  on its way can't undo what the agent wrote meanwhile. One save runs at a time, a read that
+  overlapped one is done again, and edits recovered from `localStorage` are merged the same way.
+- Every change to a project file reads it, alters it and writes it back, so `server/store.js` gives
+  each one the project to itself: a queue inside the process, and `<id>.json.lock` beside the file for
+  the CLI, which is a process of its own. A lock older than 5 seconds is taken as left behind.
 - **Viewport** math lives in `lib/viewport.js`: zoom steps, zooming around a point (⌘/Ctrl +
   wheel, pinch), and fitting a rect into view. A zoom change resizes the scroll content, so the
   canvas applies the matching scroll position in a layout effect after the new size is laid out.

@@ -30,10 +30,10 @@ import { targetedNodeId, targetingReason } from '../lib/targeting.js';
 import { boundsOf, fitView, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { markSent, triageSummaryLine } from '../lib/feedback.js';
-import { mergeSketches } from '../lib/merge.js';
+import { mergeSketches, same } from '../lib/merge.js';
 import { settleApproval } from '../server/storeCore.js';
 import { useHistory } from '../hooks/useHistory';
-import { usePersistence, PersistenceData } from '../hooks/usePersistence';
+import { recoverUnsaved, usePersistence, PersistenceData } from '../hooks/usePersistence';
 
 /** The subset of a pointer event the drag/resize math needs. */
 interface PointerSample {
@@ -165,18 +165,40 @@ const CanvasPage: React.FC = () => {
 
   const saveDataRef = useRef(saveData);
   saveDataRef.current = saveData;
-  // What this tab last knew to be on disk: its load, its last save, or the
-  // last version it took in from the agent. Merges are three-way against it.
-  const baseRef = useRef<PersistenceData | null>(null);
-
-  const { saveStatus, saveNow, markSaved, isDirty } = usePersistence({
+  const { saveStatus, saveNow, markSaved, readBetweenSaves, baseRef, isDirty } = usePersistence({
     projectId: projectId || null,
     data: saveData,
     enabled: !pageLoading,
-    onSaved: (saved) => {
-      baseRef.current = saved;
-    },
+    onSaved: (sent, stored) => takeInRef.current(sent, stored),
   });
+
+  // A version of the project from disk, merged into what's on screen against
+  // `base`, the version this tab last knew.
+  const takeInRef = useRef<(base: PersistenceData, project: Project) => void>(() => {});
+  takeInRef.current = (base, project) => {
+    const incoming = toSaveData(project);
+    // Our own save coming back, or nothing new.
+    if (same(incoming, base) && !project.kept?.length) return;
+
+    const local = saveDataRef.current;
+    const { nodes: merged, kept } = mergeSketches({ base: base.nodes, local: local.nodes, incoming: incoming.nodes });
+    // Project-level fields: the incoming value, unless edited here since.
+    const pick = <K extends keyof PersistenceData>(key: K): PersistenceData[K] =>
+      same(local[key], base[key]) ? incoming[key] : local[key];
+    const changes = diffSketches(local.nodes, merged);
+
+    // Disk now holds `incoming`; whatever was kept from here still differs
+    // from it, so autosave writes just that back.
+    markSaved(incoming);
+    // The agent's version replaces history: undo must not quietly revert what
+    // it wrote (and autosave the revert).
+    if (!same(merged, local.nodes)) resetNodes(merged);
+    setProjectName(pick('name'));
+    setDesignSystemPrompt(pick('designSystemPrompt'));
+    setProjectContext(pick('projectContext'));
+    const overruled = new Set([...kept, ...(project.kept || [])]).size;
+    if (changes.length || overruled) announceRef.current(changes, overruled);
+  };
 
   const isSaving = saveStatus === 'saving';
 
@@ -230,6 +252,7 @@ const CanvasPage: React.FC = () => {
 
     const loadProject = async () => {
       try {
+        await recoverUnsaved(projectId);
         const project = await getProject(projectId);
         const loaded = toSaveData(project);
         setProjectName(loaded.name);
@@ -238,7 +261,6 @@ const CanvasPage: React.FC = () => {
         setDesignSystemPrompt(loaded.designSystemPrompt);
         setProjectContext(loaded.projectContext);
         // What was just read is what's on disk, so opening a file saves nothing.
-        baseRef.current = loaded;
         markSaved(loaded);
         setPageLoading(false);
       } catch (err) {
@@ -256,33 +278,12 @@ const CanvasPage: React.FC = () => {
     if (!projectId) return;
     return subscribeProjectChanges(() => {
       setFilesRefreshKey((k) => k + 1);
-      getProject(projectId)
-        .then((project) => {
-          const base = baseRef.current;
-          if (!base) return;
-          const incoming = toSaveData(project);
-          // Our own save coming back, or nothing new.
-          if (JSON.stringify(incoming) === JSON.stringify(base)) return;
-
-          const local = saveDataRef.current;
-          const { nodes: merged, kept } = mergeSketches({ base: base.nodes, local: local.nodes, incoming: incoming.nodes });
-          // Project-level fields: the incoming value, unless edited here since.
-          const pick = <K extends keyof PersistenceData>(key: K): PersistenceData[K] =>
-            JSON.stringify(local[key]) === JSON.stringify(base[key]) ? incoming[key] : local[key];
-          const changes = diffSketches(local.nodes, merged);
-
-          baseRef.current = incoming;
-          // Disk now holds `incoming`; whatever was kept from here still
-          // differs from it, so autosave writes just that back.
-          markSaved(incoming);
-          // The agent's version replaces history: undo must not quietly
-          // revert what it wrote (and autosave the revert).
-          resetNodes(merged);
-          setProjectName(pick('name'));
-          setDesignSystemPrompt(pick('designSystemPrompt'));
-          setProjectContext(pick('projectContext'));
-          if (changes.length || kept.length) announceRef.current(changes, kept.length);
-        })
+      readBetweenSaves(
+        () => getProject(projectId),
+        (project) => {
+          if (baseRef.current) takeInRef.current(baseRef.current, project);
+        }
+      )
         .catch(() => {
           // Ignore — the next successful poll/save will reconcile.
         });

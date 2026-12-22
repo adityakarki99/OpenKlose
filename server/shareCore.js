@@ -16,7 +16,7 @@
  * back. No Node or DOM imports: this bundles into the canvas as it is and
  * runs on Node 18 with `globalThis.crypto` from node:crypto.
  */
-import { mergeSketches } from './merge.js';
+import { mergeSketches, same } from './merge.js';
 
 export const SHARE_VERSION = 1;
 export const SHARE_ALG = 'A256GCM';
@@ -145,75 +145,39 @@ export function isBundle(bundle) {
 
 // ---------------------------------------------------------------- merge
 
-const commentKey = (c) => c.id;
-
-/**
- * Two versions of one sketch's comments, both since the base: keep every
- * comment either side has. The same comment on both sides takes the copy with
- * more history (resolved beats sent beats new), so an agent resolving a
- * comment and a user editing the same sketch don't undo each other.
- */
-function unionComments(a = [], b = []) {
-  const rank = (c) => (c.resolvedAt ? 3 : c.sentAt ? 2 : 1);
-  const out = new Map();
-  for (const c of [...a, ...b]) {
-    const have = out.get(commentKey(c));
-    if (!have || rank(c) > rank(have) || (rank(c) === rank(have) && JSON.stringify(c).length > JSON.stringify(have).length)) out.set(commentKey(c), c);
-  }
-  return [...out.values()].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
-}
-
 /**
  * Three-way merge of a shared project: `base` is the version both sides last
  * agreed on, `local` this side's copy, `incoming` the other side's. Sketches
- * follow lib/merge.js (a sketch changed here keeps the local version, the
- * rest take the incoming one, deletions stick), except that comments on a
- * sketch both sides touched are kept from both: the agent rewriting a
- * sketch's code must never drop the comment the user just left on it.
+ * and their comments follow server/merge.js (a field changed here keeps the
+ * local value, the rest take the incoming one, deletions stick), except that
+ * when both sides rewrote a sketch's code, the other version stays on the
+ * canvas as a copy.
  * Project fields take the incoming value unless edited locally since base.
  */
 export function mergeShared({ base, local, incoming }) {
   const baseNodes = base?.nodes || [];
   const localNodes = local?.nodes || [];
   const incomingNodes = incoming?.nodes || [];
-  const { nodes, kept } = mergeSketches({ base: baseNodes, local: localNodes, incoming: incomingNodes });
+  const { nodes } = mergeSketches({ base: baseNodes, local: localNodes, incoming: incomingNodes });
   const incomingById = new Map(incomingNodes.map((n) => [n.id, n]));
+  const localById = new Map(localNodes.map((n) => [n.id, n]));
   const baseById = new Map(baseNodes.map((n) => [n.id, n]));
   const conflicts = [];
-  const merged = nodes.map((node) => {
-    if (!kept.includes(node.id)) return node;
+  for (const node of nodes) {
     const theirs = incomingById.get(node.id);
-    if (!theirs) return node;
+    const mine = localById.get(node.id);
+    if (!theirs || !mine) continue;
     const before = baseById.get(node.id);
-    const same = (a,b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    const combined = { ...theirs, ...node };
-    for (const key of new Set([...Object.keys(theirs), ...Object.keys(node)])) {
-      if (key === 'comments' || key === 'updatedAt') continue;
-      if (same(node[key], before?.[key])) {
-        if (theirs[key] === undefined) delete combined[key];
-        else combined[key] = theirs[key];
-      }
-    }
-    combined.comments = !same(theirs.comments || [], before?.comments || []) ? unionComments(node.comments, theirs.comments) : node.comments;
-    combined.updatedAt = Math.max(node.updatedAt || 0, theirs.updatedAt || 0);
-    // An approval is of the code its side was looking at: when the merge took
-    // the code from the other side, the approval doesn't carry over.
-    if (combined.approval) {
-      const approver = same(node.approval, before?.approval) ? theirs : node;
-      if (!same(approver.code, combined.code)) delete combined.approval;
-    }
     // Competing code edits are both valuable. Keep the other design as an
     // explicitly labelled sketch rather than silently discarding its code.
-    if (!same(node.code, before?.code) && !same(theirs.code, before?.code) && !same(node.code, theirs.code)) {
+    if (!same(mine.code, before?.code) && !same(theirs.code, before?.code) && !same(mine.code, theirs.code)) {
       let hash = 2166136261;
       for (const char of JSON.stringify(theirs.code ?? null)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
       const id = `${node.id}-conflict-${(hash >>> 0).toString(16)}`;
       if (!nodes.some(n => n.id === id)) conflicts.push({ ...theirs, id, name: `${theirs.name || 'Sketch'} (conflict copy)`, x: (node.x || 0) + (node.width || 480) + 80, notes: `Concurrent code edit preserved from another session. Compare with ${node.name || node.id}.`, comments: [] });
     }
-    return combined;
-  });
+  }
 
-  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const pick = (key) => (same(local?.[key], base?.[key]) ? incoming?.[key] : local?.[key]);
   const out = { ...(incoming || {}), ...(local || {}) };
   for (const key of ['name', 'description', 'designSystemPrompt', 'projectContext']) {
@@ -221,7 +185,7 @@ export function mergeShared({ base, local, incoming }) {
     if (value === undefined) delete out[key];
     else out[key] = value;
   }
-  out.nodes = [...merged, ...conflicts];
+  out.nodes = [...nodes, ...conflicts];
   const stamps = [local?.updated_at, incoming?.updated_at].filter(Boolean).sort();
   if (stamps.length) out.updated_at = stamps[stamps.length - 1];
   return out;

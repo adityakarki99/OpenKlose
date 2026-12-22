@@ -333,6 +333,8 @@ export interface Project {
   designSystemPrompt?: string;
   projectContext?: ProjectContext;
   repo?: RepoSave;
+  /** On the answer to a save: the sketches where it overruled a change someone else had made since. */
+  kept?: string[];
 }
 
 /** A repo as the hub sees it (server/hub.js): where it is, who is working in it, what's on its canvas. */

@@ -36,6 +36,8 @@ export const saveProject = (
     name?: string;
     description?: string;
     nodes?: ComponentNode[];
+    /** The sent sketches as this canvas last read them: the store then merges instead of replacing the list. */
+    baseNodes?: ComponentNode[];
     designSystemPrompt?: string;
     projectContext?: ProjectContext;
   }

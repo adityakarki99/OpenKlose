@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, unlink, readdir, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, unlink, readdir, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { badRequest, notFound } from './errors.js';
 import { autoSetupHarness, scheduleRegistrySync } from './harness.js';
+import { applySave } from './merge.js';
+import { mergeShared } from './shareCore.js';
 import { noteForeignWrite, noteLocalWrite } from './sketchTrust.js';
 
 import {
@@ -98,6 +100,57 @@ async function writeProjectFile(cwd, project) {
   }
 }
 
+const LOCK_RETRY_MS = 15;
+/** A lock this old was left by a process that died: a write takes milliseconds. */
+const LOCK_STALE_MS = 5000;
+/** Then write anyway. A folder that refuses the lock file must still say so itself, from the write. */
+const LOCK_WAIT_MS = 8000;
+const queues = new Map();
+
+/**
+ * Runs `fn` with the project to itself. Every change reads the file, alters it
+ * and writes it back, so two at once would lose one. The server answers
+ * several requests at a time, and the agent's CLI is another process: a queue
+ * for the first, a lock file for the second.
+ */
+async function withProject(cwd, id, fn) {
+  const file = projectFile(cwd, id);
+  const before = queues.get(file) || Promise.resolve();
+  const run = before.then(async () => {
+    const release = await lockFile(`${file}.lock`);
+    try {
+      return await fn();
+    } finally {
+      await release();
+    }
+  });
+  const settled = run.catch(() => {});
+  queues.set(file, settled);
+  settled.then(() => {
+    if (queues.get(file) === settled) queues.delete(file);
+  });
+  return run;
+}
+
+async function lockFile(lock) {
+  const giveUp = Date.now() + LOCK_WAIT_MS;
+  while (Date.now() < giveUp) {
+    try {
+      await writeFile(lock, String(process.pid), { flag: 'wx' });
+      return () => unlink(lock).catch(() => {});
+    } catch (err) {
+      // No folder: no project either, which the read is about to report.
+      if (err.code === 'ENOENT') break;
+      // EPERM is what Windows says while the last holder's file is being deleted.
+      if (err.code !== 'EEXIST' && err.code !== 'EPERM') break;
+    }
+    const held = await stat(lock).catch(() => null);
+    if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) await unlink(lock).catch(() => {});
+    else await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+  }
+  return async () => {};
+}
+
 // Files whose names aren't well-formed UUIDs (or that don't parse as JSON) are
 // skipped rather than failing the whole listing: ids have always been
 // randomUUID(), so anything else in the directory isn't a project we wrote.
@@ -139,65 +192,83 @@ export async function createProject(cwd, name = 'Untitled Project') {
 }
 
 // `savedToRepo` is bookkeeping owned by setSavedToRepo: a caller round-tripping
-// a project it read earlier must not be able to put a stale copy back.
+// a project it read earlier must not be able to put a stale copy back. A canvas
+// saves with `baseNodes` (merge.js), so what was written since it last read
+// stays; `kept` on the result names the sketches where it overruled that.
 export async function updateProject(cwd, id, updates) {
   for (const n of updates?.nodes || []) assertLiveNode(n);
-  const existing = await readProjectFile(cwd, id);
-  const { savedToRepo: _ignored, ...rest } = updates || {};
-  const merged = { ...existing, ...rest, id, updated_at: nextUpdatedAt(existing.updated_at) };
-  if (rest.nodes) merged.nodes = settleApprovals(existing.nodes, rest.nodes);
-  await writeProjectFile(cwd, merged);
+  const { existing, merged, kept } = await withProject(cwd, id, async () => {
+    const existing = await readProjectFile(cwd, id);
+    const { updates: applied, kept } = applySave(existing, updates);
+    const { savedToRepo: _ignored, ...rest } = applied;
+    const merged = { ...existing, ...rest, id, updated_at: nextUpdatedAt(existing.updated_at) };
+    if (rest.nodes) merged.nodes = settleApprovals(existing.nodes, rest.nodes);
+    await writeProjectFile(cwd, merged);
+    return { existing, merged, kept };
+  });
   if (updates?.nodes) {
     if (Array.isArray(merged.nodes)) await wroteLocally(cwd, existing.nodes, merged.nodes);
     await syncHarness(cwd, merged.nodes.some?.((n) => n?.status === 'built'));
   }
-  return merged;
+  return kept.length ? { ...merged, kept } : merged;
 }
 
 /**
  * Records where a project was last saved into the repo (see server/export.js).
  * Deliberately leaves `updated_at` alone — saving isn't an edit.
  */
-export async function setSavedToRepo(cwd, id, savedToRepo) {
-  const project = await readProjectFile(cwd, id);
-  project.savedToRepo = savedToRepo;
-  await writeProjectFile(cwd, project);
-  return project;
+export function setSavedToRepo(cwd, id, savedToRepo) {
+  return withProject(cwd, id, async () => {
+    const project = await readProjectFile(cwd, id);
+    project.savedToRepo = savedToRepo;
+    await writeProjectFile(cwd, project);
+    return project;
+  });
 }
 
 /**
  * Writes a whole project record as it is (a merge coming in from a shared
  * canvas, see server/share.js). The id must be well-formed; nothing else is
- * touched, not even `updated_at`: the merge already settled it.
+ * touched, not even `updated_at`: the merge already settled it. `since` is the
+ * version that merge started from: anything written here while it was talking
+ * to the share is merged in as well.
  */
-export async function putProject(cwd, project) {
+export async function putProject(cwd, project, { since } = {}) {
   assertValidId(project?.id);
-  await writeProjectFile(cwd, project);
+  const written = await withProject(cwd, project.id, async () => {
+    const now = since ? await readProjectFile(cwd, project.id).catch(() => null) : null;
+    const next = now && JSON.stringify(now) !== JSON.stringify(since) ? mergeShared({ base: since, local: now, incoming: project }) : project;
+    await writeProjectFile(cwd, next);
+    return next;
+  });
   await noteForeignWrite(cwd, project.nodes).catch(() => {});
   await syncHarness(cwd, false);
-  return project;
+  return written;
 }
 
 export async function deleteProject(cwd, id) {
-  await unlink(projectFile(cwd, id));
+  await withProject(cwd, id, () => unlink(projectFile(cwd, id)));
   await syncHarness(cwd, false);
 }
 
 export async function addNode(cwd, id, node) {
   assertLiveNode(node);
-  const project = await readProjectFile(cwd, id);
-  const now = Date.now();
-  const newNode = {
-    id: randomUUID(),
-    status: 'sketch',
-    createdAt: now,
-    updatedAt: now,
-    ...node,
-    ...placeNode(project.nodes || [], node),
-  };
-  project.nodes = [...(project.nodes || []), newNode];
-  project.updated_at = nextUpdatedAt(project.updated_at);
-  await writeProjectFile(cwd, project);
+  const newNode = await withProject(cwd, id, async () => {
+    const project = await readProjectFile(cwd, id);
+    const now = Date.now();
+    const added = {
+      id: randomUUID(),
+      status: 'sketch',
+      createdAt: now,
+      updatedAt: now,
+      ...node,
+      ...placeNode(project.nodes || [], node),
+    };
+    project.nodes = [...(project.nodes || []), added];
+    project.updated_at = nextUpdatedAt(project.updated_at);
+    await writeProjectFile(cwd, project);
+    return added;
+  });
   await wroteLocally(cwd, [], [newNode]);
   if (newNode.status === 'built' || newNode.code) await syncHarness(cwd, newNode.status === 'built');
   return newNode;
@@ -205,24 +276,25 @@ export async function addNode(cwd, id, node) {
 
 export async function updateNode(cwd, id, nodeId, updates) {
   assertLiveNode(updates);
-  const project = await readProjectFile(cwd, id);
-  let updatedNode = null;
-  let previous = null;
-  let wasBuilt = false;
-  project.nodes = (project.nodes || []).map((n) => {
-    if (n.id !== nodeId) return n;
-    previous = n;
-    wasBuilt = n.status === 'built';
-    updatedNode = settleApproval(n, { ...n, ...updates });
-    return updatedNode;
+  const { previous, updatedNode } = await withProject(cwd, id, async () => {
+    const project = await readProjectFile(cwd, id);
+    let updatedNode = null;
+    let previous = null;
+    project.nodes = (project.nodes || []).map((n) => {
+      if (n.id !== nodeId) return n;
+      previous = n;
+      updatedNode = settleApproval(n, { ...n, ...updates });
+      return updatedNode;
+    });
+    if (!updatedNode) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
+    project.updated_at = nextUpdatedAt(project.updated_at);
+    await writeProjectFile(cwd, project);
+    return { previous, updatedNode };
   });
-  if (!updatedNode) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
-  project.updated_at = nextUpdatedAt(project.updated_at);
-  await writeProjectFile(cwd, project);
   await wroteLocally(cwd, [previous], [updatedNode]);
   // A sketch's file follows its code, its export and its turning built (or back).
   const sketchChanged = previous.code !== updatedNode.code || previous.exportName !== updatedNode.exportName || previous.name !== updatedNode.name || previous.url !== updatedNode.url;
-  if (wasBuilt || updatedNode.status === 'built' || sketchChanged) await syncHarness(cwd, updatedNode.status === 'built');
+  if (previous.status === 'built' || updatedNode.status === 'built' || sketchChanged) await syncHarness(cwd, updatedNode.status === 'built');
   return updatedNode;
 }
 
@@ -242,27 +314,29 @@ export async function listFeedback(cwd, { projectId, includeResolved = false } =
  * and out of what the canvas copies for the agent.
  */
 export async function resolveComments(cwd, id, nodeId, commentIds = [], { note, now = Date.now() } = {}) {
-  const project = await readProjectFile(cwd, id);
-  const node = (project.nodes || []).find((n) => n.id === nodeId);
-  if (!node) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
-  const comments = node.comments || [];
-  const wanted = commentIds.length ? new Set(commentIds) : null;
-  if (wanted) {
-    const missing = [...wanted].filter((cid) => !comments.some((c) => c.id === cid));
-    if (missing.length) throw notFound(`Comment ${missing.join(', ')} not found on node ${nodeId}`, 'COMMENT_NOT_FOUND');
-  }
-  const resolved = [];
-  node.comments = comments.map((c) => {
-    if (c.resolvedAt || (wanted && !wanted.has(c.id))) return c;
-    resolved.push(c.id);
-    return { ...c, resolvedAt: now, ...(note ? { resolution: note } : {}) };
+  return withProject(cwd, id, async () => {
+    const project = await readProjectFile(cwd, id);
+    const node = (project.nodes || []).find((n) => n.id === nodeId);
+    if (!node) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
+    const comments = node.comments || [];
+    const wanted = commentIds.length ? new Set(commentIds) : null;
+    if (wanted) {
+      const missing = [...wanted].filter((cid) => !comments.some((c) => c.id === cid));
+      if (missing.length) throw notFound(`Comment ${missing.join(', ')} not found on node ${nodeId}`, 'COMMENT_NOT_FOUND');
+    }
+    const resolved = [];
+    node.comments = comments.map((c) => {
+      if (c.resolvedAt || (wanted && !wanted.has(c.id))) return c;
+      resolved.push(c.id);
+      return { ...c, resolvedAt: now, ...(note ? { resolution: note } : {}) };
+    });
+    if (resolved.length) {
+      node.updatedAt = now;
+      project.updated_at = nextUpdatedAt(project.updated_at, now);
+      await writeProjectFile(cwd, project);
+    }
+    return { resolved, open: node.comments.filter((c) => !c.resolvedAt).length };
   });
-  if (resolved.length) {
-    node.updatedAt = now;
-    project.updated_at = nextUpdatedAt(project.updated_at, now);
-    await writeProjectFile(cwd, project);
-  }
-  return { resolved, open: node.comments.filter((c) => !c.resolvedAt).length };
 }
 
 /**
@@ -273,19 +347,21 @@ export async function resolveComments(cwd, id, nodeId, commentIds = [], { note, 
  * Resolves to the nodes that changed.
  */
 export async function annotateNodes(cwd, id, apply, { now = Date.now() } = {}) {
-  const project = await readProjectFile(cwd, id);
-  const changed = [];
-  project.nodes = (project.nodes || []).map((n) => {
-    const next = apply(n);
-    if (!next || next === n) return n;
-    changed.push(next);
-    return next;
+  return withProject(cwd, id, async () => {
+    const project = await readProjectFile(cwd, id);
+    const changed = [];
+    project.nodes = (project.nodes || []).map((n) => {
+      const next = apply(n);
+      if (!next || next === n) return n;
+      changed.push(next);
+      return next;
+    });
+    if (changed.length) {
+      project.updated_at = nextUpdatedAt(project.updated_at, now);
+      await writeProjectFile(cwd, project);
+    }
+    return changed;
   });
-  if (changed.length) {
-    project.updated_at = nextUpdatedAt(project.updated_at, now);
-    await writeProjectFile(cwd, project);
-  }
-  return changed;
 }
 
 /** Stores what Jev said each sketch is: { [nodeId]: classification }. */

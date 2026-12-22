@@ -37,7 +37,7 @@ in ways a diff won't show you.
 | `browser-style.test.js` | The style panel in headless Chromium: a token applied to the preview and the code on disk, undo, the parent element, an element it can't place, the agent rewriting the sketch meanwhile |
 | `next-app.test.js` | `server/nextApp.js` and the Next.js side of `server/harness.js` — the page each component gets, and the check that keeps one that would not compile out of the app |
 | `browser-harness-next.test.js` | That harness in a real `next dev`: root layout, server components, a broken sketch that must not take the app down. Also skips without `next` |
-| `merge.test.js` | `lib/merge.js` — merging the agent's version with edits not saved yet |
+| `merge.test.js` | `lib/merge.js` — merging the agent's version with edits not saved yet, field by field and comment by comment, and what a save sends |
 | `flow.test.js` | `server/flow.js` and `klose flow` — plan validation (every problem at once), the step/state layout, `step`/`state`/`approval` through both stores, an approval cleared when the code changes (and in a shared-canvas merge), ready/blocked in `flow status`, approve/unapprove over the CLI. The header control itself is in `browser-canvas.test.js` |
 | `lint.test.js` | `server/lint.js` and `lib/lintText.js` — class extraction, which classes are literal design values, the Jev request/answer for token replacements, the copied text, and `lintFiles` (what `klose lint <folder>` runs over real source: which files are walked, and the lines each finding is on) |
 | `triage.test.js` | `server/triage.js` and `klose feedback --triage` — the per-sketch request, caching by key, stopping on a rejected key, and the stored `triage` reaching `klose feedback` over the CLI and HTTP |

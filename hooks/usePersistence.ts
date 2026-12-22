@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { saveProject } from '../services/projectService';
 import { writeWAL, readWAL, clearWAL } from '../services/localCacheService';
-import { ComponentNode, ProjectContext } from '../types';
+import { saveDelta } from '../lib/merge.js';
+import { ComponentNode, Project, ProjectContext } from '../types';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'offline';
 
@@ -16,15 +17,40 @@ interface UsePersistenceOptions {
   projectId: string | null;
   data: PersistenceData;
   enabled: boolean;
-  /** Called with exactly what was written, after each successful save. */
-  onSaved?: (data: PersistenceData) => void;
+  /** Called after each successful save, with what was sent and what the store then held: the two differ when someone else had written meanwhile. */
+  onSaved?: (sent: PersistenceData, stored: Project) => void;
+}
+
+/**
+ * Writes back edits a closed or crashed tab never got to save, before the page
+ * loads the project. They were kept with the version they were made on, so the
+ * store merges them into whatever has been written since.
+ */
+export async function recoverUnsaved(projectId: string): Promise<void> {
+  const wal = readWAL(projectId);
+  if (!wal) return;
+  try {
+    await saveProject(projectId, wal.data as Parameters<typeof saveProject>[1]);
+    clearWAL(projectId);
+  } catch (err) {
+    // Left for the next time the file is opened.
+    console.error('Could not recover unsaved edits:', err);
+  }
 }
 
 export function usePersistence({ projectId, data, enabled, onSaved }: UsePersistenceOptions) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
 
+  // What this tab last knew to be on disk: its load, its last save, or the last
+  // version it took in from the agent. Saves send the difference from it.
+  const baseRef = useRef<PersistenceData | null>(null);
   const lastSavedSnapshotRef = useRef<string>('');
+  /** The save on its way, if any. One at a time: a second would start from a base the first is about to move. */
+  const savingRef = useRef<Promise<void> | null>(null);
+  /** Counts saves, so a read that overlapped one can tell. */
+  const savesRef = useRef(0);
+  const readsRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -40,26 +66,29 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
   const isDirty =
     currentSnapshot !== '' && lastSavedSnapshotRef.current !== '' && currentSnapshot !== lastSavedSnapshotRef.current;
 
-  const persistData = useCallback(async () => {
-    if (!projectId || !isMountedRef.current) return;
-    const currentData = dataRef.current;
+  const setBase = useCallback((saved: PersistenceData) => {
+    baseRef.current = saved;
+    lastSavedSnapshotRef.current = JSON.stringify(saved);
+  }, []);
+
+  const saveOnce = useCallback(async () => {
+    const base = baseRef.current;
+    if (!projectId || !isMountedRef.current || !base) return;
+    const sent = dataRef.current;
+    const delta = saveDelta(base, sent);
 
     setSaveStatus('saving');
-    writeWAL(projectId, currentData);
-
     try {
-      await saveProject(projectId, {
-        name: currentData.name,
-        nodes: currentData.nodes,
-        designSystemPrompt: currentData.designSystemPrompt,
-        projectContext: currentData.projectContext,
-      });
-      if (!isMountedRef.current) return;
-
-      lastSavedSnapshotRef.current = JSON.stringify(currentData);
-      onSavedRef.current?.(currentData);
+      if (delta) {
+        writeWAL(projectId, delta);
+        const stored = await saveProject(projectId, delta);
+        // Even if the page has gone: the save landed, so there is nothing to recover.
+        clearWAL(projectId);
+        if (!isMountedRef.current) return;
+        setBase(sent);
+        onSavedRef.current?.(sent, stored);
+      }
       setLastSavedAt(Date.now());
-      clearWAL(projectId);
       retryCountRef.current = 0;
       setSaveStatus('saved');
 
@@ -75,19 +104,48 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
       if (retryCountRef.current < 5) {
         const delay = Math.min(2000 * Math.pow(2, retryCountRef.current), 30000);
         retryCountRef.current++;
-        retryTimerRef.current = setTimeout(persistData, delay);
+        retryTimerRef.current = setTimeout(() => void persistRef.current(), delay);
       }
     }
-  }, [projectId]);
+  }, [projectId, setBase]);
+
+  /** Saves what's on screen once any save already on its way is done. */
+  const persistData = useCallback(async () => {
+    while (savingRef.current) await savingRef.current;
+    savesRef.current++;
+    const run = saveOnce().finally(() => {
+      savesRef.current++;
+      savingRef.current = null;
+    });
+    savingRef.current = run;
+    await run;
+  }, [saveOnce]);
+  const persistRef = useRef(persistData);
+  persistRef.current = persistData;
+
+  /**
+   * Reads the project with `read` and hands it to `take`, but only when no save
+   * overlapped the read: what it saw may be from before the save, and taking
+   * that in would undo it on screen.
+   */
+  const readBetweenSaves = useCallback(async (read: () => Promise<Project>, take: (project: Project) => void) => {
+    const turn = ++readsRef.current;
+    for (;;) {
+      while (savingRef.current) await savingRef.current;
+      const saves = savesRef.current;
+      const project = await read();
+      // A read asked for later sees at least as much; answers can come back out of order.
+      if (!isMountedRef.current || readsRef.current !== turn) return;
+      if (savesRef.current === saves) return take(project);
+    }
+  }, []);
 
   /**
    * Records `saved` as what's on disk without writing it, e.g. after the page
    * loads or takes in a version the agent wrote. Only what differs from it
    * is then autosaved.
    */
-  const markSaved = useCallback((saved: PersistenceData) => {
-    lastSavedSnapshotRef.current = JSON.stringify(saved);
-  }, []);
+  const markSaved = setBase;
 
   // Manual save — exposed for the save button
   const saveNow = useCallback(async () => {
@@ -117,8 +175,9 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
       if (!projectId) return;
       // Recompute dirty inline — refs may be stale in event handlers
       const snap = JSON.stringify(dataRef.current);
-      if (!lastSavedSnapshotRef.current || snap === lastSavedSnapshotRef.current) return;
-      writeWAL(projectId, dataRef.current);
+      if (!baseRef.current || snap === lastSavedSnapshotRef.current) return;
+      const delta = saveDelta(baseRef.current, dataRef.current);
+      if (delta) writeWAL(projectId, delta);
       e.preventDefault();
       e.returnValue = '';
     };
@@ -132,7 +191,6 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
       if (document.visibilityState !== 'hidden' || !projectId) return;
       const snap = JSON.stringify(dataRef.current);
       if (!lastSavedSnapshotRef.current || snap === lastSavedSnapshotRef.current) return;
-      writeWAL(projectId, dataRef.current);
       persistData();
     };
     document.addEventListener('visibilitychange', handler);
@@ -160,17 +218,10 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
     };
   }, [projectId, persistData]);
 
-  // WAL recovery on mount / project change
+  // The page's own load (markSaved) sets the real baseline; until then nothing
+  // is dirty, because nothing has loaded.
   useEffect(() => {
-    if (!projectId) return;
-    const wal = readWAL(projectId);
-    if (wal) {
-      saveProject(projectId, wal.data as Parameters<typeof saveProject>[1])
-        .then(() => clearWAL(projectId))
-        .catch(() => { /* Will be retried by normal auto-save cycle */ });
-    }
-    // The page's own load (markSaved) sets the real baseline; until then
-    // nothing is dirty, because nothing has loaded.
+    baseRef.current = null;
     lastSavedSnapshotRef.current = '';
   }, [projectId]);
 
@@ -185,5 +236,5 @@ export function usePersistence({ projectId, data, enabled, onSaved }: UsePersist
     };
   }, []);
 
-  return { saveStatus, saveNow, markSaved, lastSavedAt, isDirty };
+  return { saveStatus, saveNow, markSaved, readBetweenSaves, baseRef, lastSavedAt, isDirty };
 }

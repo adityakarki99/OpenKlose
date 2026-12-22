@@ -7,15 +7,31 @@
  * - `local`: what's on screen now;
  * - `incoming`: what's on disk now.
  *
- * A sketch the user changed since `base` keeps the local version; every other
- * sketch takes the incoming one. Kept dependency-free so it can be tested
- * without a browser.
+ * A field the user changed since `base` keeps the local value; everything else
+ * takes the incoming one. So moving a sketch while the agent rewrites its code
+ * keeps both. The canvas merges what it reads this way, and the stores merge
+ * what the canvas saves. Kept dependency-free so it can be tested without a
+ * browser.
  *
  * @typedef {{ id: string }} Node
  */
 
-/** @param {Node[]} nodes */
-const byId = (nodes) => new Map(nodes.map((n) => [n.id, JSON.stringify(n)]));
+/**
+ * Equal as stored: the order of keys doesn't count, and a missing value, an
+ * undefined one and null are the same.
+ * @param {any} a @param {any} b
+ * @returns {boolean}
+ */
+export function same(a, b) {
+  a ??= null;
+  b ??= null;
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && a.length !== b.length) return false;
+  for (const key of Object.keys(a)) if (!same(a[key], b[key])) return false;
+  for (const key of Object.keys(b)) if (!(key in a) && b[key] != null) return false;
+  return true;
+}
 
 /**
  * The ids of sketches the user added, changed or deleted since `base`.
@@ -24,24 +40,73 @@ const byId = (nodes) => new Map(nodes.map((n) => [n.id, JSON.stringify(n)]));
  * @returns {Set<string>}
  */
 export function locallyChanged(base, local) {
-  const before = byId(base);
-  const now = byId(local);
+  const before = new Map(base.map((n) => [n.id, n]));
+  const now = new Map(local.map((n) => [n.id, n]));
   const changed = new Set();
-  for (const [id, json] of now) if (before.get(id) !== json) changed.add(id);
+  for (const [id, node] of now) if (!same(before.get(id), node)) changed.add(id);
   for (const id of before.keys()) if (!now.has(id)) changed.add(id);
   return changed;
+}
+
+/**
+ * One record, field by field. `conflict` when both sides changed a field to
+ * different values, and the local one won.
+ * @param {any} base @param {any} local @param {any} incoming
+ */
+function mergeFields(base, local, incoming, skip = new Set()) {
+  const record = { ...incoming };
+  let conflict = false;
+  for (const key of new Set([...Object.keys(base || {}), ...Object.keys(local)])) {
+    if (skip.has(key) || same(local[key], base?.[key])) continue;
+    if (!same(incoming[key], base?.[key]) && !same(incoming[key], local[key])) conflict = true;
+    if (local[key] === undefined) delete record[key];
+    else record[key] = local[key];
+  }
+  return { record, conflict };
+}
+
+/** Comments by id: every one either side added, each merged by field; one deleted here stays deleted. */
+function mergeComments(base = [], local = [], incoming = []) {
+  const { nodes, kept } = mergeById({ base, local, incoming }, mergeFields);
+  return { comments: nodes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)), conflict: kept.length > 0 };
+}
+
+const NODE_SKIP = new Set(['comments', 'updatedAt']);
+
+/** One sketch both sides have. */
+function mergeNode(base, local, incoming) {
+  const { record: node, conflict } = mergeFields(base, local, incoming, NODE_SKIP);
+  let commentConflict = false;
+  if (local.comments || incoming.comments) {
+    const merged = mergeComments(base?.comments, local.comments, incoming.comments);
+    node.comments = merged.comments;
+    commentConflict = merged.conflict;
+  }
+  const updatedAt = Math.max(local.updatedAt || 0, incoming.updatedAt || 0);
+  if (updatedAt) node.updatedAt = updatedAt;
+  // An approval is of the code its side was looking at: when the code came
+  // from the other side, it doesn't carry over.
+  if (node.approval) {
+    const approver = same(local.approval, base?.approval) ? incoming : local;
+    if (!same(approver.code, node.code)) delete node.approval;
+  }
+  return { record: node, conflict: conflict || commentConflict };
 }
 
 /**
  * @template {Node} T
  * @param {{ base: T[], local: T[], incoming: T[] }} versions
  * @returns {{ nodes: T[], kept: string[] }} the merged sketches, and the ids
- *   where the local version won over a different incoming one
+ *   where a local change won over a different incoming one
  */
-export function mergeSketches({ base, local, incoming }) {
+export function mergeSketches(versions) {
+  return mergeById(versions, mergeNode);
+}
+
+function mergeById({ base, local, incoming }, mergeOne) {
   const changed = locallyChanged(base, local);
   const localById = new Map(local.map((n) => [n.id, n]));
-  const baseIds = new Set(base.map((n) => n.id));
+  const baseById = new Map(base.map((n) => [n.id, n]));
   const incomingIds = new Set(incoming.map((n) => n.id));
   const kept = [];
   const nodes = [];
@@ -54,14 +119,15 @@ export function mergeSketches({ base, local, incoming }) {
     const mine = localById.get(node.id);
     // Deleted here since the last save: stays deleted.
     if (!mine) continue;
-    if (JSON.stringify(mine) !== JSON.stringify(node)) kept.push(node.id);
-    nodes.push(mine);
+    const { record, conflict } = mergeOne(baseById.get(node.id), mine, node);
+    if (conflict) kept.push(node.id);
+    nodes.push(record);
   }
 
   for (const node of local) {
     if (incomingIds.has(node.id)) continue;
     // Added here and not saved yet: keep it.
-    if (!baseIds.has(node.id)) nodes.push(node);
+    if (!baseById.has(node.id)) nodes.push(node);
     // Deleted on disk but edited here since: the edit wins.
     else if (changed.has(node.id)) {
       kept.push(node.id);
@@ -70,4 +136,38 @@ export function mergeSketches({ base, local, incoming }) {
   }
 
   return { nodes, kept };
+}
+
+/**
+ * What a canvas sends to save its edits: only the sketches and project fields
+ * changed since `base`, with those sketches as they were in `base`
+ * (`baseNodes`), so the store can merge them into whatever is on disk by then.
+ * Null when nothing changed.
+ * @param {Record<string, any> & { nodes: any[] }} base
+ * @param {Record<string, any> & { nodes: any[] }} local
+ */
+export function saveDelta(base, local) {
+  const delta = /** @type {Record<string, any>} */ ({});
+  for (const key of Object.keys(local)) if (key !== 'nodes' && !same(local[key], base[key])) delta[key] = local[key];
+  const changed = locallyChanged(base.nodes, local.nodes);
+  if (changed.size) {
+    delta.nodes = local.nodes.filter((n) => changed.has(n.id));
+    delta.baseNodes = base.nodes.filter((n) => changed.has(n.id));
+  }
+  return Object.keys(delta).length ? delta : null;
+}
+
+/**
+ * A store's side of `saveDelta`: the updates with `nodes` made whole again
+ * from what's on disk now, and the sketches where the canvas won a conflict.
+ * Updates without `baseNodes` replace the list, as a caller that has just read
+ * it means them to.
+ * @param {any} existing
+ * @param {any} updates
+ */
+export function applySave(existing, updates) {
+  const { baseNodes, ...rest } = updates || {};
+  if (!Array.isArray(baseNodes) || !Array.isArray(rest.nodes)) return { updates: rest, kept: [] };
+  const { nodes, kept } = mergeSketches({ base: baseNodes, local: rest.nodes, incoming: existing.nodes || [] });
+  return { updates: { ...rest, nodes }, kept };
 }

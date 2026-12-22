@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import * as store from '../server/store.js';
 
 async function withTempRepo(fn) {
@@ -311,5 +313,73 @@ test('annotateNodes changes several nodes in one write, and triage reaches klose
     const feedback = await store.listFeedback(cwd, { projectId: project.id });
     assert.equal(feedback[0].triage, undefined);
     assert.deepEqual(feedback[1].triage, { kind: 'copy', effort: 'quick', kindConfidence: null, effortConfidence: null });
+  });
+});
+
+test('writes at the same moment all land, from this process and from others', async () => {
+  await withTempRepo(async (cwd) => {
+    const project = await store.createProject(cwd, 'Busy');
+    const nodes = [];
+    for (let i = 0; i < 6; i++) nodes.push(await store.addNode(cwd, project.id, { name: `N${i}` }));
+    // The agent's CLI is a process of its own: two of them, writing while this one does.
+    const script = `const store = await import(${JSON.stringify(new URL('../server/store.js', import.meta.url).href)});
+      const [cwd, id, ...ids] = process.argv.slice(1);
+      for (let i = 0; i < 20; i++) for (const n of ids) await store.updateNode(cwd, id, n, { notes: String(i) });`;
+    const other = (ids) => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, cwd, project.id, ...ids]);
+    await Promise.all([
+      other([nodes[0].id, nodes[1].id]),
+      other([nodes[2].id, nodes[3].id]),
+      ...Array.from({ length: 40 }, (_, i) => store.addNode(cwd, project.id, { name: `Added ${i}` })),
+      store.updateNode(cwd, project.id, nodes[4].id, { notes: 'here' }),
+      store.setNodeClassifications(cwd, project.id, { [nodes[5].id]: { role: 'screen' } }),
+    ]);
+    const after = await store.getProject(cwd, project.id);
+    assert.equal(after.nodes.length, 46);
+    assert.deepEqual(after.nodes.slice(0, 5).map((n) => n.notes), ['19', '19', '19', '19', 'here']);
+    assert.equal(after.nodes[5].classification.role, 'screen');
+    assert.deepEqual((await readdir(path.join(cwd, '.klose', 'projects'))).filter((f) => !f.endsWith('.json')), [], 'no lock left behind');
+  });
+});
+
+test('a lock left by a process that died does not hold up the next write for long', async () => {
+  await withTempRepo(async (cwd) => {
+    const project = await store.createProject(cwd, 'Stale');
+    const lock = path.join(cwd, '.klose', 'projects', `${project.id}.json.lock`);
+    await writeFile(lock, '1');
+    const old = new Date(Date.now() - 60_000);
+    await utimes(lock, old, old);
+    const started = Date.now();
+    await store.updateProject(cwd, project.id, { name: 'Written' });
+    assert.ok(Date.now() - started < 1000);
+    assert.equal((await store.getProject(cwd, project.id)).name, 'Written');
+  });
+});
+
+test("a canvas save lands on the agent's newer version, and says where it overruled it", async () => {
+  await withTempRepo(async (cwd) => {
+    const project = await store.createProject(cwd, 'Save');
+    const node = await store.addNode(cwd, project.id, { name: 'Card', code: 'v1', x: 0, y: 0 });
+    await store.updateNode(cwd, project.id, node.id, { code: 'v2' });
+    const moved = await store.updateProject(cwd, project.id, { nodes: [{ ...node, x: 40 }], baseNodes: [node] });
+    assert.equal(moved.kept, undefined);
+    const stored = await store.getProject(cwd, project.id);
+    assert.deepEqual([stored.nodes[0].x, stored.nodes[0].code], [40, 'v2']);
+    const over = await store.updateProject(cwd, project.id, { nodes: [{ ...node, code: 'mine' }], baseNodes: [node] });
+    assert.deepEqual(over.kept, [node.id]);
+    const raw = await store.getProject(cwd, project.id);
+    assert.equal(raw.nodes[0].code, 'mine');
+    assert.ok(!('kept' in raw) && !('baseNodes' in raw), 'neither is stored');
+  });
+});
+
+test('a shared-canvas merge written back keeps what was written here while it was on its way', async () => {
+  await withTempRepo(async (cwd) => {
+    const project = await store.createProject(cwd, 'Shared');
+    const node = await store.addNode(cwd, project.id, { name: 'Card', code: 'v1' });
+    const since = await store.getProject(cwd, project.id);
+    await store.updateNode(cwd, project.id, node.id, { code: 'v2' });
+    await store.putProject(cwd, { ...since, name: 'Renamed there' }, { since });
+    const after = await store.getProject(cwd, project.id);
+    assert.deepEqual([after.name, after.nodes[0].code], ['Renamed there', 'v2']);
   });
 });

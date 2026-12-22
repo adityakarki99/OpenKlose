@@ -330,3 +330,74 @@ test('a flow frame is approved from its header, and the agent changing it takes 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/** Holds the canvas's next save until `release` is called, before it reaches the server. */
+async function holdNextSave(page) {
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let caught;
+  const onItsWay = new Promise((resolve) => { caught = resolve; });
+  await page.route('**/api/projects/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    caught();
+    await released;
+    await route.continue();
+  });
+  return { onItsWay, release };
+}
+
+test("a save already on its way does not undo what the agent wrote meanwhile, even on the same sketch", { skip }, async () => {
+  const { page, project, a, b, errors } = await openCanvas();
+  const left = () => page.locator(`[data-node-id="${a.id}"]`).evaluate((el) => el.style.left);
+  const { onItsWay, release } = await holdNextSave(page);
+  await select(page, a.id);
+  await page.keyboard.press('ArrowRight');
+  await onItsWay;
+  await store.updateNode(cwd, project.id, a.id, { code: CARD.replace('>Card<', '>Rewritten<') });
+  await store.setNodeClassifications(cwd, project.id, { [b.id]: { role: 'primitive', kind: 'action', key: 'k' } });
+  const c = await store.addNode(cwd, project.id, { name: 'Added meanwhile', code: CARD, x: 100, y: 500, width: 420, height: 300 });
+  // And the user goes on working while it hangs.
+  await page.keyboard.press('ArrowRight');
+  release();
+
+  await eventually(async () => (await store.getProject(cwd, project.id)).nodes[0].x === 140, 'both nudges on disk');
+  const { nodes } = await store.getProject(cwd, project.id);
+  assert.match(nodes[0].code, /Rewritten/);
+  assert.equal(nodes[1].classification?.role, 'primitive');
+  assert.equal(nodes[2]?.id, c.id);
+  await page.frameLocator(`[data-node-id="${a.id}"] iframe`).getByText('Rewritten').waitFor();
+  await page.locator(`[data-node-id="${c.id}"]`).waitFor();
+  assert.equal(await left(), '140px');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('an ordinary save keeps the undo history', { skip }, async () => {
+  const { page, project, a, errors } = await openCanvas();
+  await select(page, a.id);
+  await page.keyboard.press('ArrowRight');
+  await eventually(async () => (await store.getProject(cwd, project.id)).nodes[0].x === 120, 'the nudge on disk');
+  await page.getByRole('button', { name: 'All changes saved' }).waitFor();
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+z');
+  await eventually(async () => (await store.getProject(cwd, project.id)).nodes[0].x === 100, 'the undo on disk');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('edits a closed tab never saved come back without undoing what the agent wrote since', { skip }, async () => {
+  const { page, project, a, errors } = await openCanvas();
+  await page.route('**/api/projects/*', (route) => (route.request().method() === 'PATCH' ? route.abort() : route.continue()));
+  await select(page, a.id);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction((id) => localStorage.getItem(`project_wal_${id}`), project.id);
+  await page.goto('about:blank');
+  await store.updateNode(cwd, project.id, a.id, { name: 'Renamed by the agent' });
+  await page.unroute('**/api/projects/*');
+  await page.goto(`${origin}/canvas/${project.id}`);
+  await page.getByText('Renamed by the agent').first().waitFor();
+  await eventually(async () => (await store.getProject(cwd, project.id)).nodes[0].x === 120, 'the recovered nudge');
+  assert.equal((await store.getProject(cwd, project.id)).nodes[0].name, 'Renamed by the agent');
+  assert.deepEqual(errors, []);
+  await page.close();
+});

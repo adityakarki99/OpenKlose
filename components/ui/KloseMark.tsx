@@ -7,3 +7,10 @@ export const KloseMark: React.FC<{ size?: number; className?: string }> = ({ siz
     <rect x="13.5" y="13.5" width="5" height="5" fill="currentColor" />
   </svg>
 );
+
+/** The mark and the name, at the top left of every screen that isn't a canvas. */
+export const Brand: React.FC<{ size?: number }> = ({ size = 28 }) => (
+  <span className="flex items-center gap-2 text-[19px] font-extrabold tracking-tight text-app-primary">
+    <KloseMark size={size} /> Klose
+  </span>
+);

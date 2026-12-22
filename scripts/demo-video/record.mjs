@@ -107,17 +107,17 @@ await page.goto(`${origin}/#/`);
   await s.until(1.6);
   const titleBox = await p.clickEl(title, 700); // select the sketch
   await s.until(3.4);
-  await p.clickEl(page.getByTitle('Click an element in the preview to attach your comment to it (C)'), 600);
+  await p.clickEl(page.locator('[data-tool="comment"]'), 600);
   await s.until(4.8);
   // The "Running late" button inside the live preview, relative to the sketch's title.
   await p.click(titleBox.x + 322, titleBox.y + 71, 800);
   await s.until(6.6);
-  await p.clickEl(page.getByLabel('Comment on Run sheet · Now & next'), 500);
+  await p.clickEl(page.getByLabel(/^Comment on Run sheet · Now & next/), 500);
   for (const chunk of ['Put the delay on this button: ', '“10 min late”, in the warning tone.']) { await page.keyboard.insertText(chunk); await wait(150); }
   await s.until(10.2);
-  await p.clickEl(page.getByLabel('Add comment'), 500);
+  await p.clickEl(page.getByRole('button', { name: 'Add comment', exact: true }), 500);
   await s.until(11.8);
-  await p.clickEl(page.getByRole('button', { name: /^Copy 1 new comment/ }), 700);
+  await p.clickEl(page.getByRole('button', { name: /^Copy 1 new for agent/ }), 700);
   await s.until(14.4);
   await p.moveTo(1500, 760, 600);
   await s.end();

@@ -134,6 +134,47 @@
     border-color: rgb(var(--app-border));
   }
 
+  /* A step that can't be taken back. Yellow would invite it; red points at pieces. */
+  .btn-ink {
+    border-color: rgb(var(--app-text-primary));
+    background: rgb(var(--app-text-primary));
+    color: rgb(var(--app-surface-elevated));
+  }
+  .btn-ink:hover:not(:disabled) {
+    background: rgb(var(--app-text-secondary));
+    color: rgb(var(--app-surface-elevated));
+  }
+  .btn-lg {
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    font-size: 1rem;
+  }
+  /* One of several filters; ink when it is on. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.875rem;
+    padding: 0 0.625rem;
+    border: 1.5px solid rgb(var(--app-frame));
+    border-radius: 0.5rem;
+    background: rgb(var(--app-surface-elevated));
+    color: rgb(var(--app-text-secondary));
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+  }
+  .chip:hover {
+    background: rgb(var(--app-surface-soft));
+    color: rgb(var(--app-text-primary));
+  }
+  .chip[aria-pressed="true"] {
+    border-color: rgb(var(--app-text-primary));
+    background: rgb(var(--app-text-primary));
+    color: rgb(var(--app-surface-elevated));
+  }
+
   /* A panel lying on the page: white, one ink edge, no shadow. */
   .box {
     border: 1.5px solid rgb(var(--app-border-strong));

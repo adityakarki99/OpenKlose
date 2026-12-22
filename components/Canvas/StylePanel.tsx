@@ -138,7 +138,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
           {start !== null && css !== null && (
             <>
               {target.count > 1 && <p className="px-3 pb-2 leading-relaxed text-app-muted">{target.count} elements look like this. Those drawn by the same line of code change together.</p>}
-              <ul className="flex flex-col overflow-y-auto border-t-[1.5px] border-app-border p-1 canvas-scroll">
+              <ul className="flex flex-col overflow-y-auto border-t-[1.5px] border-app-border p-1">
                 {rows.map((row) => {
                   const choices = choicesFor(row, theme);
                   const currentSwatch = choices.find((c) => classFor(row, c) === row.class)?.swatch;

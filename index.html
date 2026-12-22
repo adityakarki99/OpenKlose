@@ -14,7 +14,8 @@
         document.documentElement.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       } catch (e) {}
     </script>
-    <title>Klose — Design canvas for coding agents</title>
+    <title>Klose: a design canvas for your coding agent</title>
+    <link rel="icon" href="/favicon.svg" />
     <style>
       /* Klose's colours, shared with klosegrid.com. Light is the booklet page, dark the black page.
          Yellow is the next action; red is only ever the piece being pointed at; green is built. */
@@ -105,7 +106,7 @@
         var box = document.createElement("div");
         box.setAttribute(
           "style",
-          "padding: 20px; color: red; background: white; border: 1px solid red; margin: 10px; z-index: 9999; position: relative;",
+          "padding: 20px; color: #14202b; background: white; border: 2px solid #14202b; margin: 10px; z-index: 9999; position: relative;",
         );
         var heading = document.createElement("h1");
         heading.textContent = title;

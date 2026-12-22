@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createKloseServer } from '../server/http.js';
@@ -272,6 +273,9 @@ test('@theme colours defined via :root variables in index.html resolve in the sa
   // This repo's own setup: app.css has `--color-app-surface: rgb(var(--app-surface))`
   // and the raw `--app-surface` values live in index.html's <style> block.
   const { css } = await loadTheme(root, { force: true });
+  const darkRoot = (await readFile(path.join(root, 'index.html'), 'utf-8')).match(/:root \{([^}]*)\}/)[1];
+  const rootColour = (name) => `rgb(${darkRoot.match(new RegExp(`--${name}: ([\\d ]+);`))[1].split(' ').join(', ')})`;
+  const expected = { background: rootColour('app-surface'), border: rootColour('app-border'), text: rootColour('app-text-primary') };
   const server = createKloseServer({ cwd: root, publicDir });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -308,15 +312,15 @@ test('@theme colours defined via :root variables in index.html resolve in the sa
     }, css);
     const panel = page.frameLocator('iframe[src="/preview.html"]').getByRole('region', { name: 'Panel' });
     let colors = {};
-    for (let i = 0; i < 50 && colors.background !== 'rgb(15, 23, 42)'; i++) {
+    for (let i = 0; i < 50 && colors.background !== expected.background; i++) {
       colors = await panel.evaluate((el) => {
         const style = getComputedStyle(el);
         return { background: style.backgroundColor, border: style.borderTopColor, text: style.color };
       });
-      if (colors.background !== 'rgb(15, 23, 42)') await new Promise((r) => setTimeout(r, 100));
+      if (colors.background !== expected.background) await new Promise((r) => setTimeout(r, 100));
     }
     // The default (dark) :root values, not the light variant and not transparent.
-    assert.deepEqual(colors, { background: 'rgb(15, 23, 42)', border: 'rgb(55, 65, 81)', text: 'rgb(248, 250, 252)' });
+    assert.deepEqual(colors, expected);
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

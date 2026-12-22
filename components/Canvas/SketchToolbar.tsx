@@ -177,7 +177,7 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
               : `${result.findings.length} literal value${result.findings.length === 1 ? '' : 's'} where this repo has tokens (${tokenLine}).`}
           </p>
           {result.findings.length > 0 && (
-            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto canvas-scroll font-mono text-[11px] leading-relaxed">
+            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto font-mono text-[11px] leading-relaxed">
               {result.findings.map((f) => (
                 <li key={f.class} className={`break-all ${VERDICT_CLASS[f.verdict || ''] || 'text-app-secondary'}`}>{findingLine(f)}</li>
               ))}

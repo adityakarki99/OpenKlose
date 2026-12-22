@@ -13,7 +13,6 @@ const ProjectsPage: React.FC = () => {
   return (
     <ProjectBrowser
       onOpenProject={onOpenProject}
-      onNewProject={() => {}}
     />
   );
 };

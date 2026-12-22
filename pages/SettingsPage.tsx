@@ -1,22 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Moon, Sun } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
 import type { ThemeMode, UserSettings } from '../types';
-import { Button } from '../components/DesignSystem/Button';
-import { Card } from '../components/DesignSystem/Card';
+import { Note } from '../components/ui/Note';
+import { Switch } from '../components/ui/Switch';
 import { getHarness, HARNESS_AVAILABLE, HarnessInfo, setHarnessSetting, setSketchSetting } from '../services/harnessService';
 
 /** The on/off settings: the keys of UserSettings whose value is a boolean. */
 type ToggleSetting = { [K in keyof UserSettings]: UserSettings[K] extends boolean ? K : never }[keyof UserSettings];
 
 const SETTING_CONFIG: { key: ToggleSetting; label: string; description: string }[] = [
-  { key: 'cssLogicalProperties', label: 'CSS logical properties', description: 'Use margin-inline-start etc. for RTL-ready layout' },
-  { key: 'rtlDirection', label: 'Right-to-left layout', description: 'Set document direction to RTL (e.g. Arabic, Hebrew)' },
+  { key: 'cssLogicalProperties', label: 'CSS logical properties', description: 'Use margin-inline-start and the like, for a layout that works right to left.' },
+  { key: 'rtlDirection', label: 'Right-to-left layout', description: 'Set the document direction to right-to-left, as in Arabic or Hebrew.' },
 ];
 
 const SettingsPage: React.FC = () => {
-  const navigate = useNavigate();
   const { settings, updateSettings } = useSettings();
   // The one setting that belongs to the repo, not this browser: it lives in
   // .klose/settings.json, so only a canvas served next to the repo can show it.
@@ -36,143 +33,83 @@ const SettingsPage: React.FC = () => {
   };
   const sketchesLocked = harness?.sketchesSource === 'env';
   const sketchesIdle = harness?.setting === 'off';
-  const themeOptions: Array<{ value: ThemeMode; label: string; description: string; icon: React.ReactNode }> = [
-    { value: 'dark', label: 'Dark', description: 'High-contrast workspace for the current visual baseline.', icon: <Moon size={16} /> },
-    { value: 'light', label: 'Light', description: 'Bright workspace with softer panels and lighter canvas chrome.', icon: <Sun size={16} /> },
+  const themes: { value: ThemeMode; label: string }[] = [
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
   ];
+  const waiting = harness?.pendingSketches?.length || 0;
 
   return (
-    <div className="h-full overflow-y-auto bg-app-bg text-app-primary font-sans selection:bg-ceko-accent/30">
-      <div className="max-w-2xl mx-auto px-6 py-8">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate('/projects')}
-          className="mb-8 text-app-muted hover:text-app-primary"
-          leftIcon={<ChevronLeft size={18} />}
-        >
-          Back to Projects
-        </Button>
+    <main className="h-full overflow-y-auto px-4 pb-16 pt-8 sm:px-8 md:pt-10">
+      <div className="mx-auto max-w-2xl">
+        <h1 className="mb-5 text-3xl font-extrabold tracking-tight">Settings</h1>
 
-        <h1 className="mb-2 text-2xl font-bold text-app-primary">Settings</h1>
-        <p className="mb-8 text-sm text-app-muted">Appearance, built components and internationalization preferences.</p>
-
-        <Card variant="default" noPadding className="mb-8 overflow-hidden">
-          <h2 className="border-b border-app-border bg-app-surface-soft/60 px-6 py-4 text-sm font-semibold uppercase tracking-wider text-app-secondary">
-            Appearance
-          </h2>
-          <div className="grid gap-4 p-6 md:grid-cols-2">
-            {themeOptions.map((option) => {
-              const isSelected = settings.themeMode === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => updateSettings({ themeMode: option.value })}
-                  className={`rounded-2xl border p-4 text-left transition-all ${
-                    isSelected
-                      ? 'border-ceko-accent bg-ceko-accent/10 shadow-lg shadow-blue-500/10'
-                      : 'border-app-border bg-app-surface hover:border-app-border-strong hover:bg-app-surface-soft'
-                  }`}
-                >
-                  <div className="mb-3 flex items-center gap-2 text-ceko-accent">
-                    {option.icon}
-                    <span className="text-sm font-semibold text-app-primary">{option.label}</span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-app-muted">{option.description}</p>
+        <div className="box divide-y-[1.5px] divide-app-border px-5">
+          <section className="py-5">
+            <h2 className="text-xl font-bold">Appearance</h2>
+            <div role="group" aria-label="Theme" className="mt-3 flex gap-2">
+              {themes.map(({ value, label }) => (
+                <button key={value} type="button" aria-pressed={settings.themeMode === value} onClick={() => updateSettings({ themeMode: value })} className="chip !min-h-9 !px-4">
+                  {label}
                 </button>
-              );
-            })}
-          </div>
-        </Card>
+              ))}
+            </div>
+            <p className="mt-2 text-sm text-app-muted">Until you pick one, Klose follows this computer's setting. Sketches keep your project's own look.</p>
+          </section>
 
-        {harness?.setting && (
-          <Card variant="default" noPadding className="mb-8 overflow-hidden">
-            <h2 className="border-b border-app-border bg-app-surface-soft/60 px-6 py-4 text-sm font-semibold uppercase tracking-wider text-app-secondary">
-              Built components
-            </h2>
-            <label
-              className={`flex items-start gap-4 px-6 py-4 transition-colors ${harnessLocked ? 'opacity-60' : 'cursor-pointer hover:bg-app-surface-soft/60'}`}
-            >
-              <div className="flex-1 min-w-0">
-                <span className="block text-sm font-medium text-app-primary">Render built components from the real code</span>
-                <span className="mt-0.5 block text-xs text-app-muted">
-                  {harnessLocked
-                    ? 'Set by KLOSE_HARNESS on this machine'
-                    : harnessError ||
-                      (harness.config
-                        ? `Through your dev server at ${harness.config.devServer}. Off shows each card's sketch instead`
-                        : harness.error || 'Klose sets up a harness page in this repo (Expo, Next.js or Vite + React) and saves the choice in .klose/settings.json')}
-                </span>
-              </div>
-              <div className="flex-shrink-0">
-                <input
-                  type="checkbox"
+          {harness?.setting && (
+            <section className="py-5">
+              <h2 className="text-xl font-bold">Your real code</h2>
+              <p className="mt-1 text-sm text-app-muted">
+                These belong to the repo, not this browser: they are saved in <code className="font-mono">.klose/settings.json</code>.
+              </p>
+              {harnessError && <Note className="mt-3">{harnessError}</Note>}
+              <div className="mt-1 divide-y-[1.5px] divide-app-border">
+                <Switch
                   checked={harness.setting === 'auto'}
                   disabled={harnessLocked}
-                  onChange={(e) => toggleHarness(e.target.checked)}
-                  className="h-5 w-5 cursor-pointer rounded border-app-border bg-app-surface text-ceko-accent focus:ring-2 focus:ring-ceko-accent focus:ring-offset-0 focus:ring-offset-transparent"
+                  onChange={toggleHarness}
+                  label="Render built components from the real code"
+                  hint={
+                    harnessLocked
+                      ? 'Set by KLOSE_HARNESS on this machine.'
+                      : harness.config
+                        ? `Through your dev server at ${harness.config.devServer}. Off shows each card's sketch instead.`
+                        : harness.error || 'Klose sets up a harness page in this repo (Expo, Next.js or Vite + React).'
+                  }
                 />
-              </div>
-            </label>
-            {harness.sketches && (
-              <label
-                className={`flex items-start gap-4 border-t border-app-border px-6 py-4 transition-colors ${sketchesLocked || sketchesIdle ? 'opacity-60' : 'cursor-pointer hover:bg-app-surface-soft/60'}`}
-              >
-                <div className="flex-1 min-w-0">
-                  <span className="block text-sm font-medium text-app-primary">Draw sketches with your real components</span>
-                  <span className="mt-0.5 block text-xs text-app-muted">
-                    {sketchesLocked
-                      ? 'Set by KLOSE_SKETCHES on this machine'
-                      : sketchesIdle
-                        ? 'Needs the setting above: sketches are drawn in the sandbox while it is off'
-                        : `Klose writes each sketch into ${harness.config?.sketchDir || 'klose.sketches'}/ so your bundler draws it with real imports. Off keeps sketches in the sandbox and removes those files`}
-                    {!sketchesLocked && !sketchesIdle && !!harness.pendingSketches?.length &&
-                      `. ${harness.pendingSketches.length} sketch${harness.pendingSketches.length === 1 ? '' : 'es'} from elsewhere ${harness.pendingSketches.length === 1 ? 'is' : 'are'} waiting to be accepted on the canvas`}
-                  </span>
-                </div>
-                <div className="flex-shrink-0">
-                  <input
-                    type="checkbox"
+                {harness.sketches && (
+                  <Switch
                     checked={harness.sketches === 'real'}
                     disabled={sketchesLocked || sketchesIdle}
-                    onChange={(e) => toggleSketches(e.target.checked)}
-                    className="h-5 w-5 cursor-pointer rounded border-app-border bg-app-surface text-ceko-accent focus:ring-2 focus:ring-ceko-accent focus:ring-offset-0 focus:ring-offset-transparent"
+                    onChange={toggleSketches}
+                    label="Draw sketches with your real components"
+                    hint={
+                      sketchesLocked
+                        ? 'Set by KLOSE_SKETCHES on this machine.'
+                        : sketchesIdle
+                          ? 'Needs the setting above: sketches are drawn in the sandbox while it is off.'
+                          : `Klose writes each sketch into ${harness.config?.sketchDir || 'klose.sketches'}/ so your bundler draws it with real imports. Off keeps sketches in the sandbox and removes those files.${
+                              waiting ? ` ${waiting} sketch${waiting === 1 ? '' : 'es'} from elsewhere ${waiting === 1 ? 'is' : 'are'} waiting to be accepted on the canvas.` : ''
+                            }`
+                    }
                   />
-                </div>
-              </label>
-            )}
-          </Card>
-        )}
+                )}
+              </div>
+            </section>
+          )}
 
-        <Card variant="default" noPadding className="overflow-hidden">
-          <h2 className="border-b border-app-border bg-app-surface-soft/60 px-6 py-4 text-sm font-semibold uppercase tracking-wider text-app-secondary">
-            Internationalization
-          </h2>
-          <div className="divide-y divide-app-border">
-            {SETTING_CONFIG.map(({ key, label, description }) => (
-              <label
-                key={key}
-                className="flex cursor-pointer items-start gap-4 px-6 py-4 transition-colors hover:bg-app-surface-soft/60"
-              >
-                <div className="flex-1 min-w-0">
-                  <span className="block text-sm font-medium text-app-primary">{label}</span>
-                  <span className="mt-0.5 block text-xs text-app-muted">{description}</span>
-                </div>
-                <div className="flex-shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={settings[key]}
-                    onChange={(e) => updateSettings({ [key]: e.target.checked })}
-                    className="h-5 w-5 cursor-pointer rounded border-app-border bg-app-surface text-ceko-accent focus:ring-2 focus:ring-ceko-accent focus:ring-offset-0 focus:ring-offset-transparent"
-                  />
-                </div>
-              </label>
-            ))}
-          </div>
-        </Card>
+          <section className="py-5">
+            <h2 className="text-xl font-bold">Languages</h2>
+            <div className="mt-1 divide-y-[1.5px] divide-app-border">
+              {SETTING_CONFIG.map(({ key, label, description }) => (
+                <Switch key={key} checked={settings[key]} onChange={(on) => updateSettings({ [key]: on })} label={label} hint={description} />
+              ))}
+            </div>
+          </section>
+        </div>
       </div>
-    </div>
+    </main>
   );
 };
 

@@ -255,10 +255,10 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
 
   if (!allowed) {
     return (
-      <div role="alert" className="flex h-full w-full flex-col items-center justify-center gap-1 p-4 text-center text-xs text-red-400" data-live-state="refused">
+      <div role="alert" className="flex h-full w-full flex-col items-center justify-center gap-1 p-4 text-center text-sm text-app-primary" data-live-state="refused">
         <AlertTriangle size={20} />
         <p className="font-semibold">This address can't be shown</p>
-        <p className="max-w-full break-all opacity-75">Live cards only show pages on localhost.</p>
+        <p className="max-w-full break-all text-app-secondary">Live cards only show pages on localhost.</p>
       </div>
     );
   }

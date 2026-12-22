@@ -20,15 +20,17 @@ npx klose status
 
 **If that fails because the `klose` package can't be found** (npx reports a 404 or "could not
 determine executable"), this skill came from the Klose plugin and the CLI isn't installed yet. The
-plugin carries only these instructions; the canvas and its CLI are the `klose` npm package. Install
-it once, then rerun the command:
+plugin carries only these instructions; the canvas and its CLI are the `klose` package, which is
+installed from GitHub (it isn't on npm). Install it once for the machine, from a temporary folder,
+then rerun the command:
 
 ```
-npm install -g klose                                # once it is on npm
-npm install -g github:adityakarki99/OpenKlose       # until then
+npm pack github:adityakarki99/OpenKlose    # builds klose-<version>.tgz
+npm install -g ./klose-*.tgz
 ```
 
-Per-repo (`npm install -D …`) works too, if the user prefers it in `devDependencies`.
+`npm install -g github:…` in one step looks like it works but leaves no `klose` command. Per-repo
+works too, if the user prefers it in `devDependencies`: `npm install -D github:adityakarki99/OpenKlose`.
 
 **If it says the repo is running "on the hub"**, you're done with this step: the user runs one
 machine-wide Klose (`klose hub`) that serves every repo, this one included. Don't run `init` or

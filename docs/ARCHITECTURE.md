@@ -186,7 +186,7 @@ the whole access control (view and comment for whoever has it); one project per 
 
 ### Machine-wide: `klose setup`
 
-`npx klose setup` sets up every repo at once instead: it installs the skills into
+`klose setup` sets up every repo at once instead: it installs the skills into
 `~/.claude/skills/` (the same installer as `init`, so hand edits are kept), starts the hub in the
 background, starts the macOS menu bar app, and opens the hub's `/welcome` page. The page
 (`pages/WelcomePage.tsx`) walks four steps — welcome, the repos found, the skill, ready — and reads

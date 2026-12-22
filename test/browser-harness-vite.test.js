@@ -161,6 +161,30 @@ test('a sketch renders through the Vite dev server with its real imports, and an
   await page.close();
 });
 
+test('restyling an element of a sketch the dev server draws rewrites its file, and refuses one of the app\'s own', { skip }, async () => {
+  const { page, card, frame } = await open({
+    name: 'Styled sketch',
+    status: 'sketch',
+    code: `import { Card } from './src/Card';\nexport default function Styled() { return <main className="p-6"><h1 className="mt-4">Plans</h1><Card title="Pro" /></main>; }`,
+  });
+  await frame.locator('script[data-klose-bridge]').waitFor({ state: 'attached' });
+  await card.click({ position: { x: 200, y: 16 } });
+  await page.waitForFunction(() => !document.querySelector('[data-testid="pick-unavailable"]'));
+  await page.getByRole('button', { name: 'Style', exact: true }).click();
+  await frame.locator('html[style*="crosshair"]').waitFor();
+  await frame.getByRole('heading', { name: 'Plans' }).click();
+  const panel = page.getByRole('dialog', { name: 'Style' });
+  await panel.getByRole('button', { name: /^Margin, top/ }).click();
+  await panel.getByRole('button', { name: '8', exact: true }).click();
+  await frame.locator('h1.mt-8').waitFor();
+
+  // The repo's own component is its file's business, not the sketch's.
+  await frame.locator('[data-real-card] h2').click();
+  await panel.getByRole('button', { name: 'Ask the agent in a comment' }).waitFor();
+  assert.equal(await panel.getByRole('listitem').count(), 0);
+  await page.close();
+});
+
 test('a sketch whose code came from somewhere else stays out of the dev server until it is accepted on the canvas', { skip }, async () => {
   const project = await store.createProject(cwd, `Arrived ${Date.now()}`);
   const node = { id: `arrived-${Date.now()}`, name: 'Arrived', status: 'sketch', code: REAL_SKETCH, x: 100, y: 100, width: 420, height: 300 };

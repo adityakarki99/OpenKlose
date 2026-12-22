@@ -116,6 +116,19 @@ export interface SelectedElementInfo {
   locator?: string;
 }
 
+/**
+ * An element clicked to be restyled (lib/styleEdit.js): what a comment stores,
+ * plus what it takes to find it in the sketch's code. Never saved.
+ */
+export interface StyleTarget extends SelectedElementInfo {
+  /** The whole class attribute; `classes` is cut short. */
+  fullClasses: string;
+  fullText: string;
+  /** Its place among the `count` elements of the preview with this tag and these classes. */
+  index: number;
+  count: number;
+}
+
 /** Where a commented element sits inside its sketch's preview, in preview pixels. */
 export interface PinPosition {
   /** The comment id (or "draft" for the element picked for the next comment). */

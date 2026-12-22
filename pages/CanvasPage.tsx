@@ -331,6 +331,19 @@ const CanvasPage: React.FC = () => {
     setNodes((prev) => prev.map((n) => (n.id === id ? settleApproval(n, { ...n, ...updates, updatedAt: Date.now() }) : n)));
   };
 
+  // A style change is saved at once, not after the autosave pause: a sketch
+  // drawn by the dev server only shows it once its file is rewritten.
+  const saveStyleRef = useRef(false);
+  const handleStyleCode = (id: string, code: string) => {
+    saveStyleRef.current = true;
+    handleUpdateNode(id, { code });
+  };
+  useEffect(() => {
+    if (!saveStyleRef.current) return;
+    saveStyleRef.current = false;
+    void saveNow();
+  }, [nodes, saveNow]);
+
   /**
    * Resizes a sketch frame, keeping it inside the canvas and above the minimum.
    * Used by the inspector's size fields and by "fit to preview" on the frame.
@@ -1108,6 +1121,11 @@ const CanvasPage: React.FC = () => {
                   activeCommentId={activeComment?.nodeId === node.id ? activeComment.commentId : null}
                   showThread={!trayOpen}
                   onUpdate={handleUpdateNode}
+                  onStartStyle={() => {
+                    setInspectingNodeId(null);
+                    setPendingElement(null);
+                  }}
+                  onStyleCode={handleStyleCode}
                   onResize={handleResizeNode}
                   onPinClick={handlePinClick}
                   onOpenInTray={() => setTrayOpen(true)}

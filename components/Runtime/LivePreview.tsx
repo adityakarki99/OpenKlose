@@ -4,7 +4,8 @@ import { STATIC } from '../../lib/mode';
 import { currentShare } from '../../lib/shareSession';
 import { isAllowedLiveUrl } from '../../server/storeCore.js';
 import { acceptFromBridge, createNonce } from '../../lib/bridgeProtocol.js';
-import type { PinPosition, SelectedElementInfo } from '../../types';
+import { readStyleTargets } from '../../lib/targeting.js';
+import type { PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
 import type { PreviewHandle } from './Preview';
 
 /**
@@ -53,7 +54,7 @@ interface LivePreviewProps {
   title?: string;
   /** Bridged cards only, like the matching <Preview> props: */
   isInspecting?: boolean;
-  onElementSelect?: (info: SelectedElementInfo) => void;
+  onElementSelect?: (info: SelectedElementInfo, targets: StyleTarget[]) => void;
   onContentSize?: (size: { width: number; height: number }) => void;
   pinTargets?: Array<{ id: string; element: SelectedElementInfo }>;
   onPins?: (pins: PinPosition[]) => void;
@@ -188,7 +189,7 @@ const LivePreview = forwardRef<PreviewHandle, LivePreviewProps>(function LivePre
       if (!bridgedRef.current) return; // nothing but ready counts before the handshake
       switch (message.type) {
         case 'elementSelected':
-          if (message.info && typeof message.info === 'object') handlers.current.onElementSelect?.(message.info);
+          if (message.info && typeof message.info === 'object') handlers.current.onElementSelect?.(message.info, readStyleTargets(message.targets));
           break;
         case 'pins':
           if (Array.isArray(message.pins)) handlers.current.onPins?.(message.pins);

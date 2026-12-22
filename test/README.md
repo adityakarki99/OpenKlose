@@ -33,6 +33,8 @@ in ways a diff won't show you.
 | `pins.test.js` | `lib/pins.js` — element locators, and matching an older comment's element when it has none |
 | `browser-preview.test.js` | The built sandbox in headless Chromium (skipped without Playwright and `web/dist`) |
 | `browser-canvas.test.js` | The built canvas in headless Chromium: opening saves nothing, the agent's writes merge with unsaved edits and can't be undone, copy → sent → resolved, delete + Undo, zoom (keys, and a wheel over a preview), light-theme contrast. Same skip rule |
+| `style-edit.test.js` | `lib/styleEdit.js` — an element's classes as decisions, the tokens offered for each, finding the element in the sketch's code (and refusing when that is a guess), and changing one class in place |
+| `browser-style.test.js` | The style panel in headless Chromium: a token applied to the preview and the code on disk, undo, the parent element, an element it can't place, the agent rewriting the sketch meanwhile |
 | `next-app.test.js` | `server/nextApp.js` and the Next.js side of `server/harness.js` — the page each component gets, and the check that keeps one that would not compile out of the app |
 | `browser-harness-next.test.js` | That harness in a real `next dev`: root layout, server components, a broken sketch that must not take the app down. Also skips without `next` |
 | `merge.test.js` | `lib/merge.js` — merging the agent's version with edits not saved yet |

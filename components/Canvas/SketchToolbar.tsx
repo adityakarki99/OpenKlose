@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Code2, Copy, Eye, FileText, Layers, Loader2, MessageSquarePlus, Monitor, MoreHorizontal, Paintbrush, Palette, RectangleHorizontal, Scan, Smartphone, Sparkles, Tablet, Trash2, X } from 'lucide-react';
 import type { ComponentNode, LintResult } from '../../types';
 import { MIN_NODE_HEIGHT, MIN_NODE_WIDTH, SIZE_PRESETS } from '../../constants';
 import { buildLintText, findingLine } from '../../lib/lintText.js';
@@ -19,6 +19,9 @@ interface SketchToolbarProps {
   capture: CaptureState;
   onToggleCode: () => void;
   onComment: () => void;
+  /** Restyle an element with the repo's tokens. Absent where the preview isn't drawn from this sketch's code. */
+  onStyle?: () => void;
+  styling?: boolean;
   onScreenshot: (toClipboard: boolean) => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -326,6 +329,8 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   capture,
   onToggleCode,
   onComment,
+  onStyle,
+  styling = false,
   onScreenshot,
   onDuplicate,
   onDelete,
@@ -364,6 +369,11 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         {hasPreview && (
           <button type="button" className={btn} onClick={onComment} title="Click an element in the preview to attach your comment to it (C)">
             <MessageSquarePlus size={15} /> Comment
+          </button>
+        )}
+        {hasPreview && onStyle && (
+          <button type="button" className={`${btn} ${styling ? 'bg-app-surface-muted/10 text-blue-400' : ''}`} onClick={onStyle} aria-pressed={styling} title="Click an element in the preview to change its colours, spacing and type with your tokens">
+            <Paintbrush size={15} /> Style
           </button>
         )}
         {hasPreview && (

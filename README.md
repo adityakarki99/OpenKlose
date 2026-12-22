@@ -123,7 +123,7 @@ no API keys — everything is a local server and plain JSON files under `.klose/
 | :--- | :--- |
 | **1. Ideate** | Run `/klose`. The agent reads your repo's design system, searches your existing components for something to reuse, then talks through purpose, states, data, and interactions with you. |
 | **2. Preview** | The settled design lands on the canvas as a **live, rendered mockup** — styled to your design system, not a generic default. |
-| **3. Comment** | Leave feedback on a sketch, or **point at an exact element** in the preview. One click copies it back to the agent. |
+| **3. Comment** | Leave feedback on a sketch, or **point at an exact element** in the preview. One click copies it back to the agent. Swap a colour or some padding yourself with **Style**. |
 | **4. Build** | On your go-ahead, the agent writes the real component into your source tree and marks the sketch **built**, with the file path. |
 
 The whole loop stays in your editor — no context-switching to a separate design tool, no copy-pasting
@@ -473,6 +473,22 @@ More ways people use it:
 ---
 
 ## Features
+
+### Change styles with your tokens
+
+Small visual changes don't need the agent. Select a sketch, press **Style** in its toolbar and click
+an element in the preview. The panel lists its background, text and border colours, corner radius,
+shadow, type, padding, margin and gap, with hover and breakpoint variants on their own lines, and
+offers **your repo's tokens** for each. A choice shows at once, is saved in the sketch's code, and
+undoes like any other edit. The path at the top of the panel moves to the elements around the one you
+clicked.
+
+No AI model is called. Klose changes a class only where the sketch's code writes it for that element.
+When it can't be sure, for example because a component draws the element or the class comes from a
+variable, it says so and offers to put the element in a comment for the agent. Colours are only ever
+your tokens; Tailwind's own steps are offered for spacing, and for radius, shadow and type where your
+repo defines none. Built cards and live pages have no **Style** button, because they show your real
+files, which the agent edits.
 
 ### Check component reuse
 

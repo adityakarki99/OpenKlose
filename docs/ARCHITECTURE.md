@@ -287,8 +287,18 @@ to every elevated surface on the canvas (the feedback tray, the sketch frames, t
   wheel, pinch), and fitting a rect into view. A zoom change resizes the scroll content, so the
   canvas applies the matching scroll position in a layout effect after the new size is laid out.
   `isEditableTarget` there decides when canvas shortcuts must leave a key to a text field. The selected sketch's name, status, description, notes and frame size live in a
-  **toolbar above the frame** (`SketchToolbar.tsx`: Details, Comment, code, and a ⋯ menu with
+  **toolbar above the frame** (`SketchToolbar.tsx`: Details, Comment, Style, code, and a ⋯ menu with
   screenshot, fit, duplicate and delete).
+- **Style** (`StylePanel.tsx`, `lib/styleEdit.js`) changes one element's classes without a model.
+  The preview reports the clicked element and its ancestors with their full class lists
+  (`styleTargets` in `lib/elementInfo.js`); `locateElement` finds the one JSX tag in the sketch's code
+  that can have drawn it, by tag, classes and text, or refuses, and `editClass` replaces the class in
+  its string literal and leaves every other character alone. Refused elements
+  go to the comment box. Token names and values come from the CSS previews render with, through
+  `server/tokens.js`, which the token check shares. The panel remembers the element's classes for
+  each version of the code it wrote, so undo and redo keep the pick; any other version (the agent's)
+  drops it. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
+  `@babel/parser`.
 - A comment can optionally carry an `element` (`SelectedElementInfo`): the sandbox reports the
   clicked element's tag/text/classes/DOM-path — plus a `locator`, its nth-child path from the preview
   root — via postMessage, and the next comment is scoped to it, so the agent knows exactly which part
@@ -338,7 +348,7 @@ The guards live in `lib/bridgeProtocol.js` (types in `lib/bridgeProtocol.d.ts`).
 | canvas → page | `klose:hello { nonce }` | Handshake. |
 | page → canvas | `klose:ready { version }` | Handshake reply. |
 | canvas → page | `setInspecting { value }` | Start or stop picking an element. |
-| page → canvas | `elementSelected { info }` | The picked element (`SelectedElementInfo`, with its `locator`). |
+| page → canvas | `elementSelected { info, targets }` | The picked element (`SelectedElementInfo`, with its `locator`), and it and its ancestors as `StyleTarget[]` for the style panel. A page with an older bridge script sends no `targets`. |
 | canvas → page | `locate { targets }` | Commented elements to place pins on. |
 | page → canvas | `pins { pins }` | Where each is (`PinPosition[]`, in the page's pixels). |
 | canvas → page | `capture { id, scale }` | Take a screenshot inside the page. |
@@ -595,10 +605,13 @@ dependency-free heuristic scanner (Klose ships zero runtime deps), not a TypeScr
   past a 6000-file ceiling (the result carries `truncated: true` when that ceiling is hit).
 - **What it matches** — exported component declarations by regex (`export function Name`,
   `export const Name =`, `export class Name`, `export default Name`), plus each one's props and its
-  leading doc comment. A `.tsx` file with no JSX and no React import is skipped, so plain utilities
+  leading doc comment. `async` components and names in an `export { Button, Card as Panel }` list count
+  too, at their declaration, which is how shadcn/ui files are written; constants, contexts and
+  re-exports in such a list don't. Props are read from inline types as well as named ones, and
+  `VariantProps<typeof x>` becomes the options of the `cva()` call it names. A `.tsx` file with no JSX and no React import is skipped, so plain utilities
   typed `.tsx` don't pollute the index.
-- **Previewability** — a component that imports repo-local modules is flagged rather than executed,
-  since relative imports can't resolve inside the isolated sandbox.
+- **Previewability** — a component that imports anything but React, `lucide-react` or `recharts` is
+  flagged rather than executed, since nothing else resolves inside the isolated sandbox.
 - **Repo identity** — `repoInfo()` reads `.git/HEAD` and `.git/config` directly for the name, branch
   and remote shown on the Components tab's badge, so a global install always says which repo it is
   looking at.

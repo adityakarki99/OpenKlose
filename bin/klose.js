@@ -15,6 +15,7 @@ import { installSkills } from '../server/skills.js';
 import { KLOSE_GITIGNORE, isValidId } from '../server/storeCore.js';
 import { flowStatus, isFlowNode, planNodes, planProblems } from '../server/flow.js';
 import { randomUUID } from 'node:crypto';
+import { withVariants } from '../server/variants.js';
 import { exportProject } from '../server/export.js';
 import { HarnessError, acceptPendingSketches, blockedCards, ensureHarness, initHarness, loadHarnessConfig, pendingSketches, readAllProjects, syncRegistry, takeAutoSetupNotices, takeHarnessProblems } from '../server/harness.js';
 import { harnessSetting, sketchSetting, writeSettings } from '../server/settings.js';
@@ -1620,7 +1621,7 @@ async function cmdHarness(args) {
       const project = await findProject(ref);
       const projects = await readAllProjects(store, root);
       const waiting = new Set(await pendingSketches(root, projects, config));
-      const pending = (project.nodes || []).filter((n) => waiting.has(n.id));
+      const pending = withVariants(project.nodes).filter((n) => waiting.has(n.id));
       const all = hasFlag(rest, '--all');
       if (!nodeRef && !all) {
         if (json) return printJson({ pending: pending.map((n) => ({ id: n.id, name: n.name })) });

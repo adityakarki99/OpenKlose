@@ -6,9 +6,9 @@
  *
  * A stage has *worlds*. A world is one set of stand-in data as it stands now:
  * what was created, changed and deleted, and which requests were made. Each
- * is addressed by host name (`w-<id>.s-<state>.localhost`), so two cards on the
- * canvas can show the same page in two states, or two people's half-finished
- * forms, without one changing the other.
+ * is addressed by host name (`w-<id>.s-<state>.localhost`): the pages on the
+ * canvas share one, as they do in the app, and every state and every recorded
+ * flow has its own, so none of them changes another.
  */
 
 export const STAGE_DIR = 'klose.stage';

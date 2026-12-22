@@ -311,7 +311,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       )}
 
       {!ready && !error && (
-        <div className="absolute inset-0 flex items-center justify-center text-neutral-400 pointer-events-none">
+        <div className="absolute inset-0 flex items-center justify-center text-app-muted pointer-events-none">
           <LucideReact.Loader2 className="w-6 h-6 animate-spin" />
         </div>
       )}

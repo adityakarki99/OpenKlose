@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { inspectComponentReuse } from '../../lib/componentReuse.js';
 import { listComponents } from '../../services/componentService';
 
@@ -39,7 +39,7 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
       </div>
       <p>Checks JSX in the saved sketch. Suggestions are based on names, not appearance.</p>
       {!result && !error && <p role="status" className="flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Checking…</p>}
-      {error && <p role="alert" className="font-medium text-app-primary">{error}</p>}
+      {error && <p role="alert" className="flex items-start gap-2 font-medium text-app-primary"><AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" /> {error}</p>}
       {result?.truncated && <p>The repo index is incomplete, so some components may be missing.</p>}
       {result?.rows.length === 0 && <p>No component uses or reuse suggestions found.</p>}
       {result && groups.map(([kind, label]) => {
@@ -54,10 +54,10 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
                   <span className="break-all font-mono text-xs text-app-primary">{'<'}{row.tag}{'>'}</span>
                   {row.count > 1 && <span> ×{row.count}</span>}
                   {row.line && <span> · line {row.line}</span>}
-                  <span className="block break-all">{row.file ? `${row.file}:${row.sourceLine}` : row.source}</span>
+                  <span className="block break-all font-mono text-xs">{row.file ? `${row.file}:${row.sourceLine}` : row.source}</span>
                   {row.candidates?.slice(0, 5).map((candidate) => (
                     <span key={`${candidate.file}#${candidate.name}`} className="block break-all">
-                      <span className="font-medium text-app-secondary">{candidate.name}</span> · {candidate.file}:{candidate.line}
+                      <span className="font-medium text-app-secondary">{candidate.name}</span> · <span className="font-mono text-xs">{candidate.file}:{candidate.line}</span>
                     </span>
                   ))}
                   {row.candidates?.length > 5 && <span>… and {row.candidates.length - 5} more</span>}

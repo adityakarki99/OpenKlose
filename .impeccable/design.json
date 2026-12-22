@@ -1,0 +1,700 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T05:53:05Z",
+  "title": "Design System: Klose",
+  "extensions": {
+    "colorMeta": {
+      "brick-yellow": {
+        "role": "primary",
+        "displayName": "Brick Yellow",
+        "canonical": "#ffcd1f",
+        "cssVariable": "--app-action",
+        "tonalRamp": [
+          "oklch(15% 0.077 90)",
+          "oklch(26% 0.120 90)",
+          "oklch(38% 0.155 90)",
+          "oklch(49% 0.172 90)",
+          "oklch(61% 0.172 90)",
+          "oklch(72% 0.138 90)",
+          "oklch(84% 0.086 90)",
+          "oklch(95% 0.043 90)"
+        ]
+      },
+      "brick-yellow-hover": {
+        "role": "primary",
+        "displayName": "Brick Yellow Hover",
+        "canonical": "#ffdd66",
+        "cssVariable": "--app-action-hover",
+        "tonalRamp": [
+          "oklch(15% 0.064 93)",
+          "oklch(26% 0.099 93)",
+          "oklch(38% 0.128 93)",
+          "oklch(49% 0.142 93)",
+          "oklch(61% 0.142 93)",
+          "oklch(72% 0.114 93)",
+          "oklch(84% 0.071 93)",
+          "oklch(95% 0.035 93)"
+        ]
+      },
+      "brick-yellow-press": {
+        "role": "primary",
+        "displayName": "Brick Yellow Press",
+        "canonical": "#eab000",
+        "cssVariable": "--app-action-press",
+        "tonalRamp": [
+          "oklch(15% 0.073 85)",
+          "oklch(26% 0.113 85)",
+          "oklch(38% 0.146 85)",
+          "oklch(49% 0.162 85)",
+          "oklch(61% 0.162 85)",
+          "oklch(72% 0.129 85)",
+          "oklch(84% 0.081 85)",
+          "oklch(95% 0.040 85)"
+        ]
+      },
+      "on-yellow": {
+        "role": "primary",
+        "displayName": "On Yellow",
+        "canonical": "#14202b",
+        "cssVariable": "--app-on-action",
+        "tonalRamp": [
+          "oklch(15% 0.012 247)",
+          "oklch(26% 0.019 247)",
+          "oklch(38% 0.024 247)",
+          "oklch(49% 0.027 247)",
+          "oklch(61% 0.027 247)",
+          "oklch(72% 0.022 247)",
+          "oklch(84% 0.014 247)",
+          "oklch(95% 0.007 247)"
+        ]
+      },
+      "pointing-red": {
+        "role": "secondary",
+        "displayName": "Pointing Red",
+        "canonical": "#d6261c",
+        "cssVariable": "--app-point",
+        "tonalRamp": [
+          "oklch(15% 0.095 29)",
+          "oklch(26% 0.148 29)",
+          "oklch(38% 0.190 29)",
+          "oklch(49% 0.211 29)",
+          "oklch(61% 0.211 29)",
+          "oklch(72% 0.169 29)",
+          "oklch(84% 0.105 29)",
+          "oklch(95% 0.053 29)"
+        ]
+      },
+      "built-green": {
+        "role": "tertiary",
+        "displayName": "Built Green",
+        "canonical": "#157a3b",
+        "cssVariable": "--app-built",
+        "tonalRamp": [
+          "oklch(15% 0.059 150)",
+          "oklch(26% 0.092 150)",
+          "oklch(38% 0.118 150)",
+          "oklch(49% 0.131 150)",
+          "oklch(61% 0.131 150)",
+          "oklch(72% 0.105 150)",
+          "oklch(84% 0.065 150)",
+          "oklch(95% 0.033 150)"
+        ]
+      },
+      "page-blue": {
+        "role": "neutral",
+        "displayName": "Page Blue",
+        "canonical": "#cfe7f5",
+        "cssVariable": "--app-bg",
+        "tonalRamp": [
+          "oklch(15% 0.014 233)",
+          "oklch(26% 0.022 233)",
+          "oklch(38% 0.029 233)",
+          "oklch(49% 0.032 233)",
+          "oklch(61% 0.032 233)",
+          "oklch(72% 0.025 233)",
+          "oklch(84% 0.016 233)",
+          "oklch(95% 0.008 233)"
+        ]
+      },
+      "box-white": {
+        "role": "neutral",
+        "displayName": "Box White",
+        "canonical": "#ffffff",
+        "cssVariable": "--app-surface-elevated",
+        "tonalRamp": [
+          "oklch(15% 0.000 88)",
+          "oklch(26% 0.000 88)",
+          "oklch(38% 0.000 88)",
+          "oklch(49% 0.000 88)",
+          "oklch(61% 0.000 88)",
+          "oklch(72% 0.000 88)",
+          "oklch(84% 0.000 88)",
+          "oklch(95% 0.000 88)"
+        ]
+      },
+      "wash": {
+        "role": "neutral",
+        "displayName": "Wash",
+        "canonical": "#e8f3fa",
+        "cssVariable": "--app-surface-soft",
+        "tonalRamp": [
+          "oklch(15% 0.007 235)",
+          "oklch(26% 0.011 235)",
+          "oklch(38% 0.014 235)",
+          "oklch(49% 0.015 235)",
+          "oklch(61% 0.015 235)",
+          "oklch(72% 0.012 235)",
+          "oklch(84% 0.008 235)",
+          "oklch(95% 0.004 235)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#14202b",
+        "cssVariable": "--app-text-primary",
+        "tonalRamp": [
+          "oklch(15% 0.012 247)",
+          "oklch(26% 0.019 247)",
+          "oklch(38% 0.024 247)",
+          "oklch(49% 0.027 247)",
+          "oklch(61% 0.027 247)",
+          "oklch(72% 0.022 247)",
+          "oklch(84% 0.014 247)",
+          "oklch(95% 0.007 247)"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#2f4353",
+        "cssVariable": "--app-text-secondary",
+        "tonalRamp": [
+          "oklch(15% 0.017 243)",
+          "oklch(26% 0.026 243)",
+          "oklch(38% 0.034 243)",
+          "oklch(49% 0.037 243)",
+          "oklch(61% 0.037 243)",
+          "oklch(72% 0.030 243)",
+          "oklch(84% 0.019 243)",
+          "oklch(95% 0.009 243)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#465866",
+        "cssVariable": "--app-text-muted",
+        "tonalRamp": [
+          "oklch(15% 0.014 242)",
+          "oklch(26% 0.022 242)",
+          "oklch(38% 0.029 242)",
+          "oklch(49% 0.032 242)",
+          "oklch(61% 0.032 242)",
+          "oklch(72% 0.026 242)",
+          "oklch(84% 0.016 242)",
+          "oklch(95% 0.008 242)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#c9d6df",
+        "cssVariable": "--app-border",
+        "tonalRamp": [
+          "oklch(15% 0.008 238)",
+          "oklch(26% 0.013 238)",
+          "oklch(38% 0.017 238)",
+          "oklch(49% 0.019 238)",
+          "oklch(61% 0.019 238)",
+          "oklch(72% 0.015 238)",
+          "oklch(84% 0.009 238)",
+          "oklch(95% 0.005 238)"
+        ]
+      },
+      "frame-edge": {
+        "role": "neutral",
+        "displayName": "Frame Edge",
+        "canonical": "#5f7686",
+        "cssVariable": "--app-frame",
+        "tonalRamp": [
+          "oklch(15% 0.017 239)",
+          "oklch(26% 0.026 239)",
+          "oklch(38% 0.033 239)",
+          "oklch(49% 0.037 239)",
+          "oklch(61% 0.037 239)",
+          "oklch(72% 0.029 239)",
+          "oklch(84% 0.018 239)",
+          "oklch(95% 0.009 239)"
+        ]
+      },
+      "grid-dot": {
+        "role": "neutral",
+        "displayName": "Grid Dot",
+        "canonical": "#6fa9ca",
+        "cssVariable": "--app-grid-dot",
+        "tonalRamp": [
+          "oklch(15% 0.035 234)",
+          "oklch(26% 0.054 234)",
+          "oklch(38% 0.070 234)",
+          "oklch(49% 0.077 234)",
+          "oklch(61% 0.077 234)",
+          "oklch(72% 0.062 234)",
+          "oklch(84% 0.039 234)",
+          "oklch(95% 0.019 234)"
+        ]
+      },
+      "dark-page": {
+        "role": "neutral",
+        "displayName": "Dark Page",
+        "canonical": "#15191d",
+        "cssVariable": "--app-bg",
+        "tonalRamp": [
+          "oklch(15% 0.005 248)",
+          "oklch(26% 0.007 248)",
+          "oklch(38% 0.009 248)",
+          "oklch(49% 0.010 248)",
+          "oklch(61% 0.010 248)",
+          "oklch(72% 0.008 248)",
+          "oklch(84% 0.005 248)",
+          "oklch(95% 0.003 248)"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Surface",
+        "canonical": "#1e2429",
+        "cssVariable": "--app-surface",
+        "tonalRamp": [
+          "oklch(15% 0.006 243)",
+          "oklch(26% 0.009 243)",
+          "oklch(38% 0.012 243)",
+          "oklch(49% 0.013 243)",
+          "oklch(61% 0.013 243)",
+          "oklch(72% 0.010 243)",
+          "oklch(84% 0.006 243)",
+          "oklch(95% 0.003 243)"
+        ]
+      },
+      "dark-box": {
+        "role": "neutral",
+        "displayName": "Dark Box",
+        "canonical": "#2b333b",
+        "cssVariable": "--app-surface-elevated",
+        "tonalRamp": [
+          "oklch(15% 0.008 248)",
+          "oklch(26% 0.013 248)",
+          "oklch(38% 0.016 248)",
+          "oklch(49% 0.018 248)",
+          "oklch(61% 0.018 248)",
+          "oklch(72% 0.014 248)",
+          "oklch(84% 0.009 248)",
+          "oklch(95% 0.005 248)"
+        ]
+      },
+      "dark-wash": {
+        "role": "neutral",
+        "displayName": "Dark Wash",
+        "canonical": "#363f48",
+        "cssVariable": "--app-surface-soft",
+        "tonalRamp": [
+          "oklch(15% 0.009 248)",
+          "oklch(26% 0.014 248)",
+          "oklch(38% 0.018 248)",
+          "oklch(49% 0.020 248)",
+          "oklch(61% 0.020 248)",
+          "oklch(72% 0.016 248)",
+          "oklch(84% 0.010 248)",
+          "oklch(95% 0.005 248)"
+        ]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Dark Ink",
+        "canonical": "#f3f6f8",
+        "cssVariable": "--app-text-primary",
+        "tonalRamp": [
+          "oklch(15% 0.002 236)",
+          "oklch(26% 0.003 236)",
+          "oklch(38% 0.004 236)",
+          "oklch(49% 0.004 236)",
+          "oklch(61% 0.004 236)",
+          "oklch(72% 0.003 236)",
+          "oklch(84% 0.002 236)",
+          "oklch(95% 0.001 236)"
+        ]
+      },
+      "dark-ink-soft": {
+        "role": "neutral",
+        "displayName": "Dark Ink Soft",
+        "canonical": "#c0cbd4",
+        "cssVariable": "--app-text-secondary",
+        "tonalRamp": [
+          "oklch(15% 0.008 242)",
+          "oklch(26% 0.012 242)",
+          "oklch(38% 0.016 242)",
+          "oklch(49% 0.017 242)",
+          "oklch(61% 0.017 242)",
+          "oklch(72% 0.014 242)",
+          "oklch(84% 0.009 242)",
+          "oklch(95% 0.004 242)"
+        ]
+      },
+      "dark-ink-muted": {
+        "role": "neutral",
+        "displayName": "Dark Ink Muted",
+        "canonical": "#b7c3cd",
+        "cssVariable": "--app-text-muted",
+        "tonalRamp": [
+          "oklch(15% 0.009 243)",
+          "oklch(26% 0.014 243)",
+          "oklch(38% 0.017 243)",
+          "oklch(49% 0.019 243)",
+          "oklch(61% 0.019 243)",
+          "oklch(72% 0.015 243)",
+          "oklch(84% 0.010 243)",
+          "oklch(95% 0.005 243)"
+        ]
+      },
+      "dark-rule": {
+        "role": "neutral",
+        "displayName": "Dark Rule",
+        "canonical": "#4e5c68",
+        "cssVariable": "--app-border",
+        "tonalRamp": [
+          "oklch(15% 0.012 244)",
+          "oklch(26% 0.018 244)",
+          "oklch(38% 0.024 244)",
+          "oklch(49% 0.026 244)",
+          "oklch(61% 0.026 244)",
+          "oklch(72% 0.021 244)",
+          "oklch(84% 0.013 244)",
+          "oklch(95% 0.007 244)"
+        ]
+      },
+      "dark-edge": {
+        "role": "neutral",
+        "displayName": "Dark Edge",
+        "canonical": "#8c9aa6",
+        "cssVariable": "--app-border-strong",
+        "tonalRamp": [
+          "oklch(15% 0.011 244)",
+          "oklch(26% 0.017 244)",
+          "oklch(38% 0.022 244)",
+          "oklch(49% 0.024 244)",
+          "oklch(61% 0.024 244)",
+          "oklch(72% 0.019 244)",
+          "oklch(84% 0.012 244)",
+          "oklch(95% 0.006 244)"
+        ]
+      },
+      "dark-frame-edge": {
+        "role": "neutral",
+        "displayName": "Dark Frame Edge",
+        "canonical": "#7c8b98",
+        "cssVariable": "--app-frame",
+        "tonalRamp": [
+          "oklch(15% 0.012 244)",
+          "oklch(26% 0.018 244)",
+          "oklch(38% 0.024 244)",
+          "oklch(49% 0.026 244)",
+          "oklch(61% 0.026 244)",
+          "oklch(72% 0.021 244)",
+          "oklch(84% 0.013 244)",
+          "oklch(95% 0.007 244)"
+        ]
+      },
+      "dark-grid-dot": {
+        "role": "neutral",
+        "displayName": "Dark Grid Dot",
+        "canonical": "#46525d",
+        "cssVariable": "--app-grid-dot",
+        "tonalRamp": [
+          "oklch(15% 0.011 246)",
+          "oklch(26% 0.017 246)",
+          "oklch(38% 0.021 246)",
+          "oklch(49% 0.024 246)",
+          "oklch(61% 0.024 246)",
+          "oklch(72% 0.019 246)",
+          "oklch(84% 0.012 246)",
+          "oklch(95% 0.006 246)"
+        ]
+      },
+      "dark-point-line": {
+        "role": "secondary",
+        "displayName": "Dark Point Line",
+        "canonical": "#ff6a5e",
+        "cssVariable": "--app-point-line",
+        "tonalRamp": [
+          "oklch(15% 0.083 27)",
+          "oklch(26% 0.129 27)",
+          "oklch(38% 0.166 27)",
+          "oklch(49% 0.184 27)",
+          "oklch(61% 0.184 27)",
+          "oklch(72% 0.147 27)",
+          "oklch(84% 0.092 27)",
+          "oklch(95% 0.046 27)"
+        ]
+      },
+      "dark-built-green": {
+        "role": "tertiary",
+        "displayName": "Dark Built Green",
+        "canonical": "#5fd38a",
+        "cssVariable": "--app-built",
+        "tonalRamp": [
+          "oklch(15% 0.067 154)",
+          "oklch(26% 0.104 154)",
+          "oklch(38% 0.134 154)",
+          "oklch(49% 0.149 154)",
+          "oklch(61% 0.149 154)",
+          "oklch(72% 0.119 154)",
+          "oklch(84% 0.075 154)",
+          "oklch(95% 0.037 154)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The home page's headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Home page sections."
+      },
+      "page-title": {
+        "displayName": "Page title",
+        "purpose": "The one heading at the top of a screen."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Settings sections and dialog titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Page introductions, longer text and empty states."
+      },
+      "body-compact": {
+        "displayName": "Body compact",
+        "purpose": "Comments, menu items, notes, toasts and tabs."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, chips and table headings."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Times, states and hints."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code, element names, paths, commands and tokens."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Boxes and the home page line."
+      },
+      {
+        "name": "slip-in",
+        "value": "180ms",
+        "purpose": "Fade in for boxes, menus, dialogs and toasts."
+      },
+      {
+        "name": "line-draw",
+        "value": "600ms after 350ms",
+        "purpose": "The home page's red line, once."
+      },
+      {
+        "name": "control",
+        "value": "150ms",
+        "purpose": "Colour change on hover and press."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "canvas-words",
+        "value": "1090px",
+        "type": "container"
+      },
+      {
+        "name": "canvas-zoom",
+        "value": "860px",
+        "type": "container"
+      },
+      {
+        "name": "canvas-tight",
+        "value": "520px",
+        "type": "container"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The normal choice.",
+      "html": "<button type=\"button\" class=\"ds-btn\">Export to repo</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: 14px; border: 1.5px solid rgb(var(--app-border-strong)); border-radius: 8px; background: rgb(var(--app-surface-elevated)); color: rgb(var(--app-text-primary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-btn:hover:not(:disabled) { background: rgb(var(--app-surface-soft)); color: rgb(var(--app-text-primary)); } .ds-btn:active { background: rgb(var(--app-surface-soft)); } .ds-btn:disabled { cursor: not-allowed; border-color: rgb(var(--app-border)); background: transparent; color: rgb(var(--app-text-muted) / 0.62); } .ds-btn:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The next step, once per page or box.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">New file</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: 14px; border: 1.5px solid rgb(var(--app-on-action)); border-radius: 8px; background: rgb(var(--app-action)); color: rgb(var(--app-on-action)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-btn-primary:hover:not(:disabled) { background: rgb(var(--app-action-hover)); } .ds-btn-primary:active:not(:disabled) { background: rgb(var(--app-action-press)); } .ds-btn-primary:disabled { cursor: not-allowed; border-color: rgb(var(--app-border)); background: transparent; color: rgb(var(--app-text-muted) / 0.62); } .ds-btn-primary:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Tools in a bar. Fills with ink while the tool is on.",
+      "html": "<button type=\"button\" class=\"ds-btn-quiet\" aria-pressed=\"true\">Comment</button> <button type=\"button\" class=\"ds-btn-quiet\" aria-pressed=\"false\">Style</button>",
+      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: 14px; border: 1.5px solid transparent; border-radius: 8px; background: transparent; color: rgb(var(--app-text-secondary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-btn-quiet:hover:not(:disabled) { background: rgb(var(--app-surface-soft)); color: rgb(var(--app-text-primary)); } .ds-btn-quiet:active { background: rgb(var(--app-surface-soft)); } .ds-btn-quiet[aria-pressed=\"true\"], .ds-btn-quiet[aria-pressed=\"true\"]:hover:not(:disabled) { background: rgb(var(--app-text-primary)); color: rgb(var(--app-surface-elevated)); } .ds-btn-quiet:disabled { cursor: not-allowed; border-color: transparent; background: transparent; color: rgb(var(--app-text-muted) / 0.62); } .ds-btn-quiet:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ink Button",
+      "kind": "button",
+      "refersTo": "button-ink",
+      "description": "A step that can't be taken back.",
+      "html": "<button type=\"button\" class=\"ds-btn-ink\">Delete file</button>",
+      "css": ".ds-btn-ink { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: 14px; border: 1.5px solid rgb(var(--app-text-primary)); border-radius: 8px; background: rgb(var(--app-text-primary)); color: rgb(var(--app-surface-elevated)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-btn-ink:hover:not(:disabled), .ds-btn-ink:active:not(:disabled) { background: rgb(var(--app-text-secondary)); } .ds-btn-ink:disabled { cursor: not-allowed; border-color: rgb(var(--app-border)); background: transparent; color: rgb(var(--app-text-muted) / 0.62); } .ds-btn-ink:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "One of several filters.",
+      "html": "<button type=\"button\" class=\"ds-chip\" aria-pressed=\"true\">All</button> <button type=\"button\" class=\"ds-chip\" aria-pressed=\"false\">components 6</button>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 30px; padding: 0 10px; font-size: 14px; border: 1.5px solid rgb(var(--app-frame)); border-radius: 8px; background: rgb(var(--app-surface-elevated)); color: rgb(var(--app-text-secondary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-chip:hover:not(:disabled) { background: rgb(var(--app-surface-soft)); color: rgb(var(--app-text-primary)); } .ds-chip:active { background: rgb(var(--app-surface-soft)); } .ds-chip[aria-pressed=\"true\"], .ds-chip[aria-pressed=\"true\"]:hover:not(:disabled) { border-color: rgb(var(--app-text-primary)); background: rgb(var(--app-text-primary)); color: rgb(var(--app-surface-elevated)); } .ds-chip:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Any text input.",
+      "html": "<input class=\"ds-field\" type=\"text\" aria-label=\"Search components\" placeholder=\"Name, file, prop or description\">",
+      "css": ".ds-field { box-sizing: border-box; width: 100%; border: 1.5px solid rgb(var(--app-border-strong)); border-radius: 8px; background: rgb(var(--app-surface)); padding: 8px 11px; color: rgb(var(--app-text-primary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.45; resize: none; } .ds-field::placeholder { color: rgb(var(--app-text-muted)); } .ds-field:focus { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 1px; }"
+    },
+    {
+      "name": "Top Bar Tabs",
+      "kind": "nav",
+      "description": "Pages or open files in the 52px bar.",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"Main\"><button type=\"button\" class=\"ds-tab\" aria-current=\"page\">Files</button><button type=\"button\" class=\"ds-tab\">Components</button></nav>",
+      "css": ".ds-tabs { display: flex; height: 52px; border-bottom: 1.5px solid rgb(var(--app-border-strong)); background: rgb(var(--app-surface-elevated)); } .ds-tab { position: relative; border: 0; background: none; padding: 0 12px; color: rgb(var(--app-text-secondary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-size: 15px; cursor: pointer; } .ds-tab:hover, .ds-tab:active { color: rgb(var(--app-text-primary)); } .ds-tab[aria-current] { color: rgb(var(--app-text-primary)); font-weight: 700; } .ds-tab[aria-current]::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; background: rgb(var(--app-action)); } .ds-tab:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: -4px; }"
+    },
+    {
+      "name": "Box with Rows",
+      "kind": "card",
+      "refersTo": "box",
+      "description": "The one container: a list split by rules.",
+      "html": "<ul class=\"ds-box\"><li class=\"ds-row\">Billing redesign</li><li class=\"ds-row\">Onboarding</li></ul>",
+      "css": ".ds-box { margin: 0; padding: 0; overflow: hidden; list-style: none; border: 1.5px solid rgb(var(--app-border-strong)); border-radius: 12px; background: rgb(var(--app-surface-elevated)); } .ds-row { padding: 12px 16px; color: rgb(var(--app-text-primary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-size: 16px; font-weight: 600; } .ds-row + .ds-row { border-top: 1.5px solid rgb(var(--app-border)); } .ds-row:hover { background: rgb(var(--app-surface-soft)); }"
+    },
+    {
+      "name": "Comment Slip",
+      "kind": "custom",
+      "refersTo": "box",
+      "description": "Opens beside the picked element, joined to it by the red line.",
+      "html": "<div class=\"ds-slip-wrap\"><span class=\"ds-slip-line\" aria-hidden=\"true\"></span><div class=\"ds-slip\" role=\"dialog\" aria-label=\"New comment\"><div class=\"ds-slip-head\"><span class=\"ds-slip-tag\">&lt;button&gt; \"Upgrade\"</span><button type=\"button\" class=\"ds-slip-close\" aria-label=\"Close comment\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg></button></div><textarea class=\"ds-slip-field\" aria-label=\"Comment\" placeholder=\"What should change about it?\"></textarea><button type=\"button\" class=\"ds-slip-add\">Add comment</button></div></div>",
+      "css": ".ds-slip-wrap { display: flex; align-items: flex-start; } .ds-slip-line { flex: none; width: 24px; height: 2.5px; margin-top: 26px; background: rgb(var(--app-point-line)); } .ds-slip { box-sizing: border-box; display: flex; width: 288px; flex-direction: column; gap: 10px; padding: 12px; border: 1.5px solid rgb(var(--app-border-strong)); border-radius: 12px; background: rgb(var(--app-surface-elevated)); animation: ds-slip-in 180ms cubic-bezier(0.16, 1, 0.3, 1); } @keyframes ds-slip-in { from { opacity: 0; } } @media (prefers-reduced-motion: reduce) { .ds-slip { animation: none; } } .ds-slip-head { display: flex; align-items: center; justify-content: space-between; } .ds-slip-tag { display: inline-flex; border-radius: 4px; background: rgb(var(--app-point)); padding: 4px 7px; color: #fff; font-family: 'Red Hat Mono', ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 600; line-height: 1.25; } .ds-slip-close { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; background: none; color: rgb(var(--app-text-secondary)); cursor: pointer; } .ds-slip-close:hover, .ds-slip-close:active { background: rgb(var(--app-surface-soft)); color: rgb(var(--app-text-primary)); } .ds-slip-close:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; } .ds-slip-field { box-sizing: border-box; width: 100%; border: 1.5px solid rgb(var(--app-border-strong)); border-radius: 8px; background: rgb(var(--app-surface)); padding: 8px 11px; color: rgb(var(--app-text-primary)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.45; resize: none; } .ds-slip-field::placeholder { color: rgb(var(--app-text-muted)); } .ds-slip-field:focus { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 1px; } .ds-slip-field { height: 80px; } .ds-slip-add { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px; font-size: 14px; border: 1.5px solid rgb(var(--app-on-action)); border-radius: 8px; background: rgb(var(--app-action)); color: rgb(var(--app-on-action)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-slip-add:hover:not(:disabled) { background: rgb(var(--app-action-hover)); } .ds-slip-add:active:not(:disabled) { background: rgb(var(--app-action-press)); } .ds-slip-add:disabled { cursor: not-allowed; border-color: rgb(var(--app-border)); background: transparent; color: rgb(var(--app-text-muted) / 0.62); } .ds-slip-add:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Comment Pins",
+      "kind": "custom",
+      "refersTo": "pin",
+      "description": "New, sent to the agent, and being read.",
+      "html": "<div class=\"ds-pins\"><button type=\"button\" class=\"ds-pin\" aria-label=\"Comment 1, new\">1</button><button type=\"button\" class=\"ds-pin ds-pin-sent\" aria-label=\"Comment 2, sent\">2</button><button type=\"button\" class=\"ds-pin\" aria-pressed=\"true\" aria-label=\"Comment 3, open\">3</button></div>",
+      "css": ".ds-pins { display: flex; gap: 8px; } .ds-pin { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 1.5px solid rgb(var(--app-text-primary)); border-radius: 13px 13px 13px 3px; background: rgb(var(--app-text-primary)); color: rgb(var(--app-surface-elevated)); font-family: Gabarito, ui-sans-serif, system-ui, sans-serif; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 150ms, color 150ms; } .ds-pin-sent { background: rgb(var(--app-surface-elevated)); color: rgb(var(--app-text-primary)); } .ds-pin:hover, .ds-pin:active, .ds-pin[aria-pressed=\"true\"] { border-color: rgb(var(--app-point)); background: rgb(var(--app-point)); color: #fff; } .ds-pin:focus-visible { outline: 3px solid rgb(var(--app-text-primary)); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Workbench Booklet",
+    "overview": "The person's sketches are the content. They lie on a flat pale page, and the app keeps to thin outlined boxes around them. When someone clicks the thing that is wrong, a box opens beside it and a red line joins the two. Everything else is quiet so that this one gesture is easy to see.\n\nThe app is the working sibling of the website at klosegrid.com. It shares the lettering, the mark, the ink, the yellow and the red. It has a paler page blue, smaller type and none of the site's brick drawings.\n\nThe dark theme is the same system on a near-black page. Yellow and its ink text do not change. Klose follows the computer's setting until the person picks a theme.",
+    "keyCharacteristics": [
+      "White boxes with 1.5px ink edges on a flat page.",
+      "One lettering family, Gabarito, with mono kept for code.",
+      "Red for the thing being pointed at, yellow for the next action, green for built.",
+      "No shadows. Edges and solid fills separate things that overlap.",
+      "Compact controls, 36px tall, with larger 44px ones for a page's main choice."
+    ],
+    "rules": [
+      {
+        "name": "The Pointing Red Rule",
+        "body": "In the app, red marks the one thing being pointed at and what joins its comment to it. Errors and deletes are ink with an icon.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink on Yellow Rule",
+        "body": "Text on yellow uses `--app-on-action` in both themes. On a yellow section, focus rings use it too.",
+        "section": "colors"
+      },
+      {
+        "name": "The Built Green Rule",
+        "body": "Green means built, approved or correct. It never means online or active. A working agent is a pulsing ink dot, an idle one is grey, and no agent is a hollow ring.",
+        "section": "colors"
+      },
+      {
+        "name": "The Machine Text Rule",
+        "body": "Mono is only for what a person would copy, type or find in a file: code, element names, paths, commands and tokens. Labels, counts and headings are Gabarito.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Labels are written as normal words in normal case. No uppercase tracked labels, and no small label above a heading.",
+        "section": "typography"
+      },
+      {
+        "name": "The Beside Rule",
+        "body": "A comment or style box opens next to its element, never in a side panel. `lib/slip.js` tries the right of the sketch, then the left, then either side of the element, then below, above and last over it. It keeps a 24px gap and stays clear of the bar and the open list.",
+        "section": "layout"
+      },
+      {
+        "name": "The One Thing Rule",
+        "body": "While something is pointed at, its box replaces the sketch's own toolbar, size panel and resize handles. The canvas bar, zoom and pins stay.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Box Rule",
+        "body": "If two things overlap, give the upper one a solid fill and a 1.5px strong edge. Do not add a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do build a new screen from the 52px bar, a page title, and one `.box` with rows.",
+      "Do use the theme variables or their Tailwind names, and check the screen in both themes.",
+      "Do spell the Tailwind name exactly, as in `bg-app-surface-elevated`. A misspelt one gives no colour and no error.",
+      "Do keep yellow for the step the person most likely takes next.",
+      "Do say an error in words, in ink, with an icon.",
+      "Do use `.btn.btn-ink` in a `Dialog` for a delete that can't be undone.",
+      "Do give every icon-only button an `aria-label`.",
+      "Do keep text at WCAG AA contrast in both themes."
+    ],
+    "donts": [
+      "Don't use red for errors, deletes, warnings, counts or decoration.",
+      "Don't use green for an agent that is running or connected.",
+      "Don't add box-shadow, blur, gradients or glows.",
+      "Don't put light text on yellow, in either theme.",
+      "Don't set labels, counts or headings in mono, or in uppercase with wide spacing.",
+      "Don't let the app's fonts, classes or colours into a preview.",
+      "Don't open a side panel for something that is about one element."
+    ]
+  }
+}

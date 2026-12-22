@@ -135,7 +135,7 @@ const LandingPage: React.FC = () => {
                   <span className="w-12 flex-shrink-0 text-7xl font-black leading-[0.8] tracking-tighter tabular-nums" aria-hidden="true">{i + 1}</span>
                   <div>
                     <h3 className="text-2xl font-extrabold leading-tight">{step.title}</h3>
-                    <p className="mt-1.5 max-w-[46ch] text-[17px] leading-relaxed text-app-secondary">{step.body}</p>
+                    <p className="mt-1.5 max-w-[46ch] text-base leading-relaxed text-app-secondary">{step.body}</p>
                   </div>
                 </li>
               ))}
@@ -150,7 +150,7 @@ const LandingPage: React.FC = () => {
             next to the others you are considering, reusing what you already built.
           </p>
           <div className="box mt-8 overflow-hidden">
-            <table className="w-full text-left text-[17px] leading-snug max-md:block">
+            <table className="w-full text-left text-base leading-snug max-md:block">
               <thead className="max-md:sr-only">
                 <tr className="border-b-[1.5px] border-app-border-strong">
                   <td className="w-1/4 px-5 py-3.5" />
@@ -184,7 +184,7 @@ const LandingPage: React.FC = () => {
                 </button>
               </div>
               <h3 className="mt-9 text-2xl font-extrabold">Prefer an app?</h3>
-              <p className="mt-1.5 text-[17px] leading-relaxed">
+              <p className="mt-1.5 text-base leading-relaxed">
                 Klose for Mac and Windows needs no Node install. It lives in the menu bar or system tray, finds every repo you use Claude Code in, and updates itself.
               </p>
               <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1">

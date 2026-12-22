@@ -31,7 +31,7 @@ const TOKEN_PATTERN = new RegExp(
 
 const TOKEN_CLASS: Record<TokenKind, string> = {
   comment: 'text-app-muted italic',
-  string: 'text-app-built',
+  string: 'text-app-secondary',
   keyword: 'font-semibold text-app-primary',
   number: 'text-app-primary',
   tag: 'font-semibold text-app-primary',

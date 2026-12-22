@@ -108,7 +108,7 @@ const press = async (page, card, target) => {
   });
   await page.mouse.click(frame.x + frame.width * at.x, frame.y + frame.height * at.y);
 };
-const refused = async () => (await stageRequests(cwd)).requests.filter((r) => ['refused', 'unanswered'].includes(r.by)).map((r) => `${r.method} ${r.url}`);
+const refused = async () => (await stageRequests(cwd)).requests.filter((r) => ['refused', 'unanswered', 'held'].includes(r.by)).map((r) => `${r.method} ${r.url}`);
 
 test('a page runs on the canvas with its stand-in data, login, cookies and modules', { skip }, async () => {
   const { page, frames: [app], cards: [card] } = await open({});
@@ -156,6 +156,8 @@ test('what leaves the app is refused and written down, never sent', { skip }, as
   const list = await refused();
   assert.ok(list.some((r) => r === 'POST https://api.example.com/report'), list.join('\n'));
   assert.ok(list.some((r) => r === 'LINK mailto:venue@example.com'), list.join('\n'));
+  const { requests } = await stageRequests(cwd);
+  assert.equal(requests.find((r) => r.method === 'LINK').by, 'held', 'a link is not a missing stand-in');
   assert.deepEqual(reached, []);
   await page.close();
 });

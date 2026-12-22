@@ -27,7 +27,7 @@ export interface StageInfo {
 export interface StageRequest {
   method: string;
   url: string;
-  by: 'stand-in' | 'app' | 'allowed' | 'refused' | 'unanswered';
+  by: 'stand-in' | 'app' | 'allowed' | 'refused' | 'unanswered' | 'held';
   from: 'page' | 'server';
   count: number;
   status?: number;

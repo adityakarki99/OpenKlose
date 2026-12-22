@@ -497,7 +497,9 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
       if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'JSON only' });
       const body = parseBody(await readAll(req), 'application/json');
       if (name === 'refused') {
-        record({ method: String(body?.method || 'CONNECT').slice(0, 20), url: String(body?.url || '').slice(0, 500), by: 'refused', from: 'page', status: 0, at });
+        const method = String(body?.method || 'CONNECT').slice(0, 20);
+        // A link out of the app was not followed; there is no answer to write for it.
+        record({ method, url: String(body?.url || '').slice(0, 500), by: method === 'LINK' ? 'held' : 'refused', from: 'page', status: 0, at });
         return send(res, 200, { ok: true });
       }
       // Only from this machine's own programs and the canvas's server: a page in the app has no business here.

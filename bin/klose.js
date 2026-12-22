@@ -133,7 +133,8 @@ else give "command".
   status    Whether it is running, and what the app asked for that nothing
             answered.
   requests  Every request so far and who answered it: a stand-in, the app
-            itself, a host in "allow", or nobody (refused). --refused lists
+            itself, a host in "allow", or nobody (refused). A link that
+            leaves the app, mail links included, is held back. --refused lists
             only those: they are the stand-ins still to write.
   reset     Puts all stand-in data back to how the file has it.
   down      Stops it.
@@ -2245,7 +2246,7 @@ async function cmdFlow(args) {
 
 // ----------------------------------------------------------------- stage
 
-const WHO = { 'stand-in': 'stand-in', app: 'the app', allowed: 'really asked', refused: 'NO ANSWER', unanswered: 'NO ANSWER' };
+const WHO = { 'stand-in': 'stand-in', app: 'the app', allowed: 'really asked', refused: 'NO ANSWER', unanswered: 'NO ANSWER', held: 'held back' };
 
 function printStage(status) {
   if (status.phase === 'stopped') return console.log('The stage is not running. Start it with: klose stage up');

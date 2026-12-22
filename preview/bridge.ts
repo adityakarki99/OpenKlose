@@ -16,7 +16,7 @@ import { acceptFromCanvas, BRIDGE_VERSION } from '../lib/bridgeProtocol.js';
 import { elementInfo, measurePins, styleTargets } from '../lib/elementInfo.js';
 import { stepProblem } from '../server/recording.js';
 import { act, record, settled, whereNow } from './recorder';
-import { capture } from './screenshot';
+import { copyPage, draw } from './screenshot';
 import { watchPasswords } from './secret';
 
 (() => {
@@ -156,17 +156,25 @@ import { watchPasswords } from './secret';
     }
   }
 
+  // Pictures being drawn. A press can end the page before its picture is done: the canvas draws those.
+  // Handed over at `beforeunload`, as what a page says at `pagehide` no longer counts as coming from it.
+  const drawing = new Map<string, Record<string, unknown>>();
+  window.addEventListener('beforeunload', () => drawing.forEach((unfinished) => post(unfinished)));
+
   async function handleCapture(id: string, scale: unknown, viewport = false) {
     const where = whereNow();
     try {
-      const dataUrl = await capture(root(), {
+      const copy = copyPage(root(), {
         viewport,
         scale: typeof scale === 'number' ? scale : undefined,
         background: getComputedStyle(document.body).backgroundColor || '#ffffff',
       });
-      post({ type: 'captured', id, dataUrl, ...where });
+      drawing.set(id, { type: 'captured', id, drawing: copy, ...where });
+      post({ type: 'captured', id, dataUrl: await draw(copy), ...where });
     } catch (error) {
       post({ type: 'captured', id, message: error instanceof Error ? error.message : 'Screenshot failed' });
+    } finally {
+      drawing.delete(id);
     }
   }
 

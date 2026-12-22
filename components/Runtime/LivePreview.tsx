@@ -6,6 +6,7 @@ import { isAllowedLiveUrl } from '../../server/storeCore.js';
 import { stepProblem } from '../../server/recording.js';
 import { acceptFromBridge, createNonce } from '../../lib/bridgeProtocol.js';
 import { readStyleTargets } from '../../lib/targeting.js';
+import { draw } from '../../preview/screenshot';
 import type { PinPosition, RecordedStep, SelectedElementInfo, StyleTarget } from '../../types';
 import type { PreviewHandle } from './Preview';
 
@@ -170,9 +171,19 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
     helloTimerRef.current = undefined;
   }, []);
 
+  /** Nobody is left to answer: whoever waits for a picture is told now, not when its time is up. */
+  const dropCaptures = useCallback((why: string) => {
+    pendingRef.current.forEach((entry) => {
+      window.clearTimeout(entry.timer);
+      entry.reject(new Error(why));
+    });
+    pendingRef.current.clear();
+  }, []);
+
   // A new page load is a new handshake: fresh nonce, bridge not yet known.
   const startHandshake = useCallback(() => {
     stopHello();
+    dropCaptures('The page was left before the screenshot finished.');
     setBridge(false);
     nonceRef.current = createNonce();
     let attempts = 0;
@@ -182,7 +193,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
     };
     hello();
     helloTimerRef.current = window.setInterval(hello, HELLO_INTERVAL_MS);
-  }, [postToFrame, setBridge, stopHello]);
+  }, [postToFrame, setBridge, stopHello, dropCaptures]);
 
   useEffect(() => stopHello, [stopHello]);
 
@@ -215,16 +226,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
     [postToFrame, fallbackHandle, awaitCapture]
   );
 
-  useEffect(() => {
-    const pending = pendingRef.current;
-    return () => {
-      pending.forEach((entry) => {
-        window.clearTimeout(entry.timer);
-        entry.reject(new Error('The card was closed before the screenshot finished.'));
-      });
-      pending.clear();
-    };
-  }, []);
+  useEffect(() => () => dropCaptures('The card was closed before the screenshot finished.'), [dropCaptures]);
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -263,6 +265,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
           pendingRef.current.delete(message.id);
           window.clearTimeout(pending.timer);
           if (typeof message.dataUrl === 'string') pending.resolve(message.dataUrl, message);
+          else if (typeof message.drawing?.svg === 'string') draw(message.drawing).then((dataUrl) => pending.resolve(dataUrl, message), pending.reject);
           else pending.reject(new Error(typeof message.message === 'string' ? message.message : 'Screenshot failed'));
           break;
         }

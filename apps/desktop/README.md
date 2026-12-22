@@ -57,7 +57,8 @@ git tag klose-app-v0.3.0 && git push origin klose-app-v0.3.0
 
 `.github/workflows/release-app.yml` builds the Mac app twice (Apple Silicon and Intel) and the
 Windows NSIS installer. It then drafts a GitHub release with the installers, `SHA256SUMS`,
-`latest.json` (for the updater) and the two install scripts. Publish the draft to make it the
+`latest.json` (for the updater) and the two install scripts. On the way it starts a real Vite app on the
+stage with the Node inside the app (`scripts/check-stage.mjs`). Publish the draft to make it the
 **Latest** release, which `install.sh`, `install.ps1` and the in-app updater all follow.
 
 To build the installers without releasing anything, run the workflow by hand. They are uploaded

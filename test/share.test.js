@@ -66,7 +66,7 @@ test('a bundle round-trips through the payload, and only with the right key', as
   assert.ok(!JSON.stringify(payload).includes('Billing'), 'the host sees no plaintext');
   assert.deepEqual(await decryptBundle(key, payload), bundle);
   await assert.rejects(decryptBundle(newShareKey(), payload), /key does not match/);
-  await assert.rejects(decryptBundle(key, { ...payload, data: payload.data.slice(0, -2) + 'AA' }), /key does not match/);
+  await assert.rejects(decryptBundle(key, { ...payload, data: (payload.data[0] === 'A' ? 'B' : 'A') + payload.data.slice(1) }), /key does not match/);
   assert.equal(isPayload({ ...payload, alg: 'none' }), false);
 });
 

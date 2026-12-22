@@ -9,5 +9,10 @@
   <true/>
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
   <true/>
+  <!-- It also runs the user's own Vite or Next.js (the stage, and sketches
+       drawn with the repo's bundler), whose native parts (Rollup, SWC,
+       Tailwind) are signed by others. Node.js's own build allows this too. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
 </dict>
 </plist>

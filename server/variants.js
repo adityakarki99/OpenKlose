@@ -55,6 +55,8 @@ export const withVariants = (nodes) => (nodes || []).flatMap((n) => (n?.variants
 /** The version of a real card that the user picked and the agent has yet to build. */
 export const chosenVariant = (node) => (node.variants || []).find((v) => v.chosen) || null;
 
+const NOT_KEPT = 'That version was not kept.';
+
 /** Without its versions. What was said about them is settled, and kept with why. */
 function settle(node, keptId, now) {
   const { variants: _variants, ...rest } = node;
@@ -64,7 +66,7 @@ function settle(node, keptId, now) {
     comments: rest.comments.map((c) => {
       if (!c.variant) return c;
       const { variant, ...comment } = c;
-      return variant === keptId || c.resolvedAt ? comment : { ...comment, resolvedAt: now, resolution: 'That version was not kept.' };
+      return variant === keptId || c.resolvedAt ? comment : { ...comment, resolvedAt: now, resolution: NOT_KEPT };
     }),
   };
 }
@@ -89,6 +91,39 @@ export function keepVariant(node, id, now = Date.now()) {
   }
   const { exportName: _export, ...base } = settle(node, id, now);
   return { ...base, code: variant.code, ...(variant.exportName ? { exportName: variant.exportName } : {}), updatedAt: now };
+}
+
+/**
+ * Takes back what keeping a version did to a card: `before` is the card as it
+ * was then, `now` as it is. What was said or added since stays.
+ */
+export function unkeepVariant(now, before) {
+  const { code: _code, exportName: _export, approval: _approval, ...rest } = now;
+  const was = new Map((before.variants || []).map((v) => [v.id, v]));
+  const since = (now.variants || []).filter((v) => !was.has(v.id));
+  const variants = isReal(before)
+    ? now.variants?.map((v) => {
+        const { chosen: _chosen, sentAt: _sentAt, ...plain } = v;
+        const { chosen, sentAt } = was.get(v.id) || {};
+        return { ...plain, ...(chosen ? { chosen } : {}), ...(sentAt ? { sentAt } : {}) };
+      })
+    : [...(before.variants || []), ...since].slice(0, MAX_VARIANTS);
+  const said = new Map((before.comments || []).map((c) => [c.id, c]));
+  const comments = now.comments?.map((c) => {
+    const old = said.get(c.id);
+    if (!old?.variant || c.variant) return c;
+    const { resolvedAt, resolution, ...open } = c;
+    // Resolved by the keeping itself, and by nobody else.
+    return { ...(resolution === NOT_KEPT && !old.resolvedAt ? open : c), variant: old.variant };
+  });
+  return {
+    ...rest,
+    ...(before.code !== undefined ? { code: before.code } : {}),
+    ...(before.exportName !== undefined ? { exportName: before.exportName } : {}),
+    ...(before.approval !== undefined ? { approval: before.approval } : {}),
+    ...(variants ? { variants } : {}),
+    ...(comments ? { comments } : {}),
+  };
 }
 
 /** A real card once its chosen version is in the repo: the versions have done their job. */

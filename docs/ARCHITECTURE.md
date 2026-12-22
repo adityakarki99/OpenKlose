@@ -368,6 +368,7 @@ The guards live in `lib/bridgeProtocol.js` (types in `lib/bridgeProtocol.d.ts`).
 | canvas → page | `record { value }` | Start or stop recording what is done in the page. |
 | page → canvas | `recorded { … }` | One thing done, or the screen it led to. |
 | canvas → page | `act { id, step }` | Do a recorded step again. Only on the stage. |
+| page → canvas | `acting { id }` | What it is done to was found, and it is being done: a page that loads after this finished the step. |
 | page → canvas | `acted { id, … }` | It is done, or the element isn't there. |
 | page → canvas | `contentSize { width, height }` | The page's size, for fitting the card. |
 
@@ -536,7 +537,7 @@ on the port in `klose.stage/stage.json`, and behind it the app's own dev server 
 |---|---|
 | `server/stageCore.js` | Pure: checks `stage.json`, holds the worlds, answers requests, reads worlds out of host names |
 | `server/stage.js` | The process: starts the dev server, forwards to it, answers `/__klose/*`, keeps the request log |
-| `server/stagePage.js` | First script in every page: sends requests for other hosts to the proxy, starts the world's storage, holds back links that leave |
+| `server/stagePage.js` | First script in every page: sends requests for other hosts to the proxy, starts the world's storage, holds back what leads out of the app |
 | `server/stagePreload.cjs` | Preloaded into the dev server's Node process: the same for `fetch`, `http(s)` and sockets on the server side |
 | `server/stageVite.mjs` | The repo's own Vite with its `vite.config`, plus stand-in modules, minus its `proxy` to a real backend |
 
@@ -550,8 +551,17 @@ on the port in `klose.stage/stage.json`, and behind it the app's own dev server 
   the first request, so a page drawn on the server sees them. Cookies are rewritten `SameSite=None; Secure;
   Partitioned`, because the app sits in a frame of another site.
 - **What keeps requests in.** In the page, the rerouting above and a `Content-Security-Policy` for what gets past
-  it. On the server, the preload, which refuses connections to other machines. Programs on the same machine can
-  still be reached: a local database has to be swapped with `modules`.
+  it: pictures, scripts, frames and workers load only from the app and the hosts in `allow`, and the rest is listed.
+  Links, `window.open` and scripts that lead out of the app are held back, and a redirect to another site ends on a
+  page that says so (a request's redirect goes to the stand-ins). A browser without the Navigation API lets a script
+  leave the page. On the server, the preload refuses connections to other machines, and an allowed host is only
+  followed to other allowed hosts. Programs on the same machine can still be reached: a local database has to be
+  swapped with `modules`, which works in the Vite and Next.js that Klose starts, not with `command`.
+- **What keeps others out.** The stage is logged in, so it answers only its own pages (`Sec-Fetch-Site`, else
+  `Origin`; sockets too). Another site can open a page of the app but not read it, send to it, or frame it: only pages
+  on this machine may.
+- **Restarts.** A change to `env`, `modules`, `allow` or `command` starts the dev server again, one start at a time;
+  a change of `port` needs `down` and `up`.
 - **The bridge** is added to every page, so pointing, pins and recording work without a script tag.
 
 ## How Pages Lead to Each Other, and Recorded Flows
@@ -561,11 +571,13 @@ on the port in `klose.stage/stage.json`, and behind it the app's own dev server 
   marked `menu`. **`server/links.js`** (pure) works on the result: `matchRoute`, `pathBetween`, `depths` (the map's
   layout) and `checkFlow` (a designed flow held against the code). The canvas gets it from `GET /api/flow-graph`.
 - **Recording.** `preview/recorder.ts` runs in the page, through the bridge. It reports each press, choice and
-  finished piece of typing with the element's label, and never the value of a password, one-time code or card field.
+  finished piece of typing with the element's label, and never the value of a password, one-time code, card or token field
+  (`preview/secret.ts`; a field that was a password's once stays one). Pictures show dots there, and tokens are taken
+  out of the address.
   The canvas takes a picture per screen; `server/recording.js` turns the events into cards.
 - **`recorded`** on a node is `{ flow, name, at, start, steps, leaves? }`: which flow, which screen of it, where it
   started and every step up to this screen. **Live** on such a card resets its own world, opens `start` and plays
-  the steps, waiting for the page to settle after each; if an element isn't there it stops and says at which step.
+  the steps, waiting for the page to settle, or for the next one to load, after each; if an element isn't there it stops and says at which step.
   Playback is accepted by the bridge only on the stage: on an ordinary dev server it would press real buttons.
 
 ## Versions and the Agent's Comments
@@ -650,7 +662,7 @@ frame before anything is built.
   once; `planNodes` places the frames, one column per step, states stacked, from the default frame
   size; `flowStatus` reports each frame, `ready` (approved, not built, no open comments) and
   `blocked` (with the reason).
-- **CLI.** `klose flow links`, `flow check` and `flow recorded` read the app (below), `flow create "<name>" @plan.json`, `flow status <project>`,
+- **CLI.** `klose flow links`, `flow check` and `flow recorded` read the app (see “How Pages Lead to Each Other”), `flow create "<name>" @plan.json`, `flow status <project>`,
   `flow approve|unapprove <project> <nodeId|step:state>… | --all`. A project is named by id or exact
   name.
 - **Canvas.** A frame with `step` shows a `2 · error` chip and an Approve / Changes control in its

@@ -26,7 +26,7 @@ import { STAGE_FILE, routeParams } from '../server/stageCore.js';
 import { readFlowGraph } from '../server/flowGraph.js';
 import { checkFlow, matchRoute, pathBetween } from '../server/links.js';
 import { recordingsOf, stepsBetween, stepsText } from '../server/recording.js';
-import { StageError, initStage, loadStage, resetStage, runStage, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
+import { StageError, initStage, loadStage, resetStage, runStage, stageInfo, stageLogFile, stageRequests, stageStatus, startStage, stopStage } from '../server/stage.js';
 import {
   defaultHubOptions,
   findHub,
@@ -130,13 +130,12 @@ else give "command".
   up        Starts it in the background (and writes ${STAGE_FILE} the
             first time), then says where it is. This runs the repo's own code,
             as "npm run dev" does.
-  status    Whether it is running, and what the app asked for that nothing
-            answered.
+  status    Whether it is running, and how many requests nothing answered.
   requests  Every request so far and who answered it: a stand-in, the app
-            itself, a host in "allow", or nobody (refused). A link that
-            leaves the app, mail links included, is held back. --refused lists
-            only those: they are the stand-ins still to write.
-  reset     Puts all stand-in data back to how the file has it.
+            itself, a host in "allow", or nobody (refused). --refused lists
+            only the last: they are the stand-ins still to write. A link that
+            leaves the app, mail links included, is held back.
+  reset     Puts all stand-in data back to how the file has it, the login too.
   down      Stops it.
   init      Only writes the first ${STAGE_FILE}.
 
@@ -161,13 +160,16 @@ ${STAGE_FILE}, all optional but "port":
   "env":      variables for the dev server, over the ones in .env files.
   "modules":  { "@/lib/db": "klose.stage/db.ts" } swaps what the app imports
             for a file you write: a package, an alias or a file in the repo.
-  "allow":    hosts it may really reach. Google Fonts always may.
+            Not with "command".
+  "allow":    hosts it may really reach. Google Fonts always may. Pictures,
+            scripts and frames from anywhere else don't load: list a host
+            that only serves pictures here, and leave analytics out.
   "states":   { "empty": { "data": { "/api/events": [] } } } the same app with
             something different. A card with that "state" shows it.
   "command":  "npm run dev -- --port {port}"
   "port":     where the stage itself is.
 
-The file is read again when it changes. The app can't connect to any other
+The file is read again when it changes; a new "port" needs down, then up. The app can't connect to any other
 machine from Node; it still can to programs on this one, such as a local
 database, so give a page that writes to one a stand-in module.`,
   routes: `Usage: klose routes [--json]
@@ -413,7 +415,8 @@ quick ones first; raise the rethinks with the user before doing them.`,
   resolve: `Usage: klose resolve <projectId> <nodeId> [commentId...] [--note="what changed"]
 
 Marks comments on a sketch as addressed. With no comment ids, resolves every
-open comment on that sketch. The canvas shows them as resolved (the user can
+open comment on that sketch but your own the user hasn't answered. The canvas
+shows them as resolved (the user can
 reopen one), and they drop out of "klose feedback" and out of what the canvas
 copies for the agent. --note is shown to the user next to each comment.`,
   comment: `Usage: klose comment add <projectId> <nodeId> "<text>" [--on="<its text>"] [--tag=<tag>] [--variant=<id>]
@@ -421,8 +424,9 @@ copies for the agent. --note is shown to the user next to each comment.`,
 
 Speaks to the user on the canvas, where the thing is. "add" pins a comment:
 say what you changed and why, or ask what you need to know. --on pins it to
-the element with exactly that text (add --tag=button when several share it);
-without it the comment is about the whole sketch. --variant puts it on one
+the element with that text (add --tag=button when several share it). The text
+isn't checked, so copy it from the design: one that isn't there leaves the
+comment on the whole sketch. Without --on the comment is about the whole sketch. --variant puts it on one
 version of the design (see "klose help variant").
 
 "reply" answers a comment without resolving it, for a question. The user can
@@ -1718,7 +1722,7 @@ async function cmdMap(args) {
   } catch (err) {
     process.stderr.write(`klose: ${STAGE_FILE} can't be used: ${err.message}\n`);
   }
-  const devServer = options.devServer || (stage && (await stageStatus(root)).devServer) || (stage ? `http://localhost:${stage.port}` : await defaultDevServer(root, routers));
+  const devServer = options.devServer || (stage && (await stageInfo(root)).devServer) || (stage ? `http://localhost:${stage.port}` : await defaultDevServer(root, routers));
   const graph = await readFlowGraph(root);
 
   let project;
@@ -2024,7 +2028,10 @@ async function cmdResolve(args) {
 const flagValue = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 
 async function cmdComment(args) {
-  const [sub, ...rest] = args;
+  const [sub, ...given] = args.filter((a) => a !== '--json'); // it always prints JSON
+  // `--on "Save"` as well as `--on="Save"`.
+  const rest = [];
+  for (let i = 0; i < given.length; i++) rest.push(/^--(on|tag|variant)$/.test(given[i]) && i + 1 < given.length ? `${given[i]}=${given[++i]}` : given[i]);
   const [projectId, nodeId, ...words] = rest.filter((a) => !/^--(on|tag|variant)=/.test(a));
   if (sub === 'add') {
     const [text] = words;
@@ -2066,6 +2073,7 @@ async function cmdVariant(args) {
   if (sub === 'update') {
     if (!rest[1]) usage();
     const updates = await parseJsonArg(rest[1]);
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) fail('what to change must be a JSON object, e.g. {"name":"Quieter"}');
     return printJson(await withShare(projectId, () => store.updateVariant(root, projectId, nodeId, rest[0], updates)));
   }
   if (sub === 'remove') {

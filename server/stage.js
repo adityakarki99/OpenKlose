@@ -20,7 +20,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HARNESS_CONFIG_FILE } from './harnessCore.js';
-import { STAGE_DIR, STAGE_FILE, createWorld, hostAllowed, readAnswers, scenarioOf, validateStage, worldOfHost } from './stageCore.js';
+import { DEFAULT_ALLOW, STAGE_DIR, STAGE_FILE, createWorld, hostAllowed, readAnswers, scenarioOf, validateStage, worldOfHost } from './stageCore.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 25 * 1024 * 1024;
@@ -164,15 +164,18 @@ export async function stageStatus(root) {
   return { phase: 'stopped' };
 }
 
-const portTaken = (port) =>
+const portTaken = (port, host = '127.0.0.1') =>
   new Promise((resolve) => {
-    const socket = net.connect({ port, host: '127.0.0.1' });
+    const socket = net.connect({ port, host });
     socket.once('connect', () => {
       socket.destroy();
       resolve(true);
     });
     socket.once('error', () => resolve(false));
   });
+
+/** The address a server on this port answers at. Some listen for `localhost` only, which can mean ::1. */
+const listeningAt = async (port) => ((await portTaken(port)) ? '127.0.0.1' : (await portTaken(port, '::1')) ? '::1' : null);
 
 const freePort = () =>
   new Promise((resolve, reject) => {
@@ -306,6 +309,46 @@ const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-au
 /** What a page may say about being framed or about where it may connect: the stage says that itself. */
 const DROP = new Set([...HOP, 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'strict-transport-security', 'cross-origin-embedder-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy', 'content-length', 'set-cookie']);
 
+const LOCAL_PAGES = ['http', 'https'].flatMap((s) => [`${s}://localhost:*`, `${s}://*.localhost:*`, `${s}://127.0.0.1:*`]).join(' ');
+
+/** What the app's pages may load, talk to and be framed by: themselves, the hosts in `allow`, and a canvas on this machine. */
+function policyFor(host, allow) {
+  const from = ["'self'", 'blob:', 'data:', `ws://${host}`, `http://${host}`, ...[...DEFAULT_ALLOW, ...allow].flatMap((h) => [`https://${h}`, `wss://${h}`])].join(' ');
+  return `default-src ${from} 'unsafe-inline' 'unsafe-eval'; connect-src ${from}; form-action 'self'; frame-ancestors 'self' ${LOCAL_PAGES} vscode-webview:`;
+}
+
+/**
+ * Whether a request comes from another site's page. The stage is logged in and
+ * its app may write to a real local database, so only its own pages may use it.
+ * Opening a page of the app (`mayOpen`) is what the canvas does, and anyone may.
+ */
+function fromAnotherSite(req, mayOpen = false) {
+  const site = req.headers['sec-fetch-site'];
+  if (site) return site !== 'same-origin' && site !== 'none' && !(mayOpen && req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate');
+  const { origin } = req.headers;
+  return Boolean(origin) && origin !== `http://${req.headers.host}`;
+}
+
+/** Really asks an allowed host, and follows it only to others that are. `{ answer }`, or `{ refused }`: where it would have gone. */
+async function askOutside(to, { method, headers, body }, allow) {
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!/^https?:$/.test(to.protocol) || !hostAllowed(to.host, allow)) return { refused: to };
+    const answer = await fetch(to, { method, headers, body, redirect: 'manual' });
+    const next = [301, 302, 303, 307, 308].includes(answer.status) && answer.headers.get('location');
+    if (!next) return { answer };
+    await answer.body?.cancel();
+    const from = to;
+    to = new URL(next, from);
+    if (to.origin !== from.origin) headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k !== 'authorization'));
+    if ((answer.status === 303 && method !== 'HEAD') || (answer.status < 303 && method === 'POST')) {
+      method = 'GET';
+      body = undefined;
+      headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !k.startsWith('content-')));
+    }
+  }
+  throw new Error('it kept sending the request on');
+}
+
 const cookiePairs = (header) => new Map(String(header || '').split(/;\s*/).filter(Boolean).map((c) => [c.split('=')[0], c]));
 
 async function readAll(req) {
@@ -362,6 +405,17 @@ export function injectInto(tag) {
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const waitingPage = (phase, lines) => `<!doctype html><meta charset="utf-8">${phase === 'starting' ? '<meta http-equiv="refresh" content="1">' : ''}<title>Klose stage</title><body style="margin:0;padding:20px;font:15px/1.5 system-ui,sans-serif;color:#14202b;background:#fff"><p style="margin:0;font-weight:600">${phase === 'starting' ? 'Your app is starting…' : 'Your app didn’t start.'}</p>${phase === 'failed' ? `<pre style="white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace">${escapeHtml(lines.slice(-15).join('\n'))}</pre>` : ''}`;
 
+/** Where the app's server sends people on to another site: a sign-in, a checkout. It has a heading, so a recording has a screen for it. */
+const heldPage = (to) => {
+  let where = to;
+  try {
+    where = new URL(to).host || to;
+  } catch {
+    // Shown as it is.
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><script src="/__klose/stage.js"></script><title>Klose stage</title></head><body style="margin:0;padding:32px;font:15px/1.5 system-ui,sans-serif;color:#14202b;background:#fff"><h1 style="margin:0 0 8px;font-size:20px;line-height:1.3">On to ${escapeHtml(where)}</h1><p style="margin:0;max-width:60ch">The app sends people to another site here. On the stage it stops: nothing outside the app is opened.</p></body></html>`;
+};
+
 /**
  * The proxy and what it knows. `appPort` is the dev server's; `state` is shared
  * with the runner (`{ phase, lines, refused }`). Exported for tests, which put
@@ -381,7 +435,7 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
       const scenario = scenarioOf(stage, at.state);
       // The login is there from the first request on: a page drawn on the server is asked for before any script has run.
       const cookies = new Map(Object.entries(scenario.cookies).map(([k, v]) => [k, encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))]));
-      worlds.set(key, { ...createWorld(scenario, handlers), cookies, epoch: `${epoch}-${++made}` });
+      worlds.set(key, { ...createWorld(scenario, handlers), cookies, httpOnly: new Set(), epoch: `${epoch}-${++made}` });
     }
     if (worlds.size > 200) worlds.delete(worlds.keys().next().value);
     return worlds.get(key);
@@ -439,13 +493,17 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
       record({ method: req.method, url: shown, by: 'stand-in', from, status: reply.status, at });
       return sendReply(res, reply);
     }
-    if (!hostAllowed(to.host, stage.allow)) {
-      record({ method: req.method, url: shown, by: 'refused', from, status: 501, at });
-      return send(res, 501, { error: `Klose stage: no stand-in for ${req.method} ${shown}` });
-    }
+    // It was asked for, whoever answers: an answer with `after` counts from here.
+    world.note({ method: req.method, url: to.href });
+    const refuse = (where) => {
+      record({ method: req.method, url: where, by: 'refused', from, status: 501, at });
+      return send(res, 501, { error: `Klose stage: no stand-in for ${req.method} ${where}` });
+    };
+    if (!hostAllowed(to.host, stage.allow)) return refuse(shown);
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.has(k) && !['host', 'cookie', 'origin', 'referer', 'content-length', 'accept-encoding'].includes(k) && !k.startsWith('sec-') && !k.startsWith('x-klose')));
     try {
-      const answer = await fetch(to, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : buffer, redirect: 'follow' });
+      const { answer, refused } = await askOutside(to, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : buffer }, stage.allow);
+      if (refused) return refuse(refused.href);
       record({ method: req.method, url: shown, by: 'allowed', from, status: answer.status, at });
       send(res, answer.status, Buffer.from(await answer.arrayBuffer()), { 'content-type': answer.headers.get('content-type') || 'application/octet-stream' });
     } catch (err) {
@@ -461,7 +519,7 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     port: stage.port,
     url: `http://localhost:${stage.port}`,
     devServer,
-    framework,
+    framework: state.framework || framework,
     phase: state.phase,
     states: Object.keys(stage.states),
     epoch,
@@ -484,9 +542,11 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     }
     if (req.method === 'GET' && name === 'stage.js') {
       const s = scenarioOf(stage, at.state);
-      const world = { epoch: worldFor(at).epoch, appOrigins: [...appOrigins, ...(devServer ? [devServer] : [])], cookies: s.cookies, localStorage: s.localStorage, sessionStorage: s.sessionStorage };
+      const { epoch: age, cookies, httpOnly } = worldFor(at);
+      // As they are by now: the app's server may have set some with the page that is asking.
+      const world = { epoch: age, appOrigins: [...appOrigins, ...(devServer ? [devServer] : [])], cookies: Object.fromEntries([...cookies].filter(([k]) => !httpOnly.has(k))), localStorage: s.localStorage, sessionStorage: s.sessionStorage };
       const code = await readFile(path.join(here, 'stagePage.js'), 'utf-8');
-      return send(res, 200, `window.__KLOSE_STAGE__ = ${JSON.stringify(world).replace(/</g, '\\u003c')};\n${code}`, { 'content-type': 'text/javascript; charset=utf-8' });
+      return send(res, 200, `window.__KLOSE_STAGE__ = ${JSON.stringify(world).replace(/</g, '\\u003c')};\n${code}`, { 'content-type': 'text/javascript; charset=utf-8', 'cross-origin-resource-policy': 'same-origin' });
     }
     if (req.method === 'GET' && name === 'bridge.js') {
       const code = bridgeFile && (await readFile(bridgeFile, 'utf-8').catch(() => null));
@@ -516,6 +576,19 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     return send(res, 404, { error: 'Not found' });
   }
 
+  /** Where the app sends the browser: a path of its own (`own`), or an address outside it (`out`). */
+  function whereTo(location, req) {
+    let u;
+    try {
+      u = new URL(location, `http://${req.headers.host}${req.url}`);
+    } catch {
+      return { own: location };
+    }
+    const names = ['127.0.0.1', 'localhost', '[::1]'];
+    const own = [req.headers.host, ...[appPort, stage.port].flatMap((p) => names.map((n) => `${n}:${p}`))].map((h) => `http://${h}`);
+    return [...own, ...appOrigins, devServer].includes(u.origin) ? { own: `${u.pathname}${u.search}${u.hash}` } : { out: u.href };
+  }
+
   function forward(req, res, at, buffer) {
     const world = worldFor(at);
     const shown = new URL(req.url, 'http://app');
@@ -534,19 +607,36 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
     const isCall = req.headers['sec-fetch-dest'] === 'empty' || !['GET', 'HEAD'].includes(req.method);
     const isAsset = /^\/(_next\/|@|node_modules\/|__nextjs|src\/)/.test(shown.pathname) || /\.(js|mjs|ts|tsx|jsx|css|map|json|svg|png|woff2?)$/.test(shown.pathname);
 
-    const up = http.request({ host: '127.0.0.1', port: appPort, method: req.method, path: req.url, headers }, (answer) => {
+    const isOpening = req.headers['sec-fetch-mode'] ? req.headers['sec-fetch-mode'] === 'navigate' : /text\/html/.test(req.headers.accept || '');
+
+    const up = http.request({ host: state.appHost || '127.0.0.1', port: appPort, method: req.method, path: req.url, headers }, (answer) => {
       const out = {};
       for (const [k, v] of Object.entries(answer.headers)) if (!DROP.has(k)) out[k] = v;
-      if (out.location) out.location = out.location.replace(new RegExp(`^https?://(127\\.0\\.0\\.1|localhost):${appPort}`), '');
+      const onward = out.location && whereTo(out.location, req);
+      if (onward) out.location = onward.own ?? `/__klose/net?u=${encodeURIComponent(onward.out)}`;
       const set = [answer.headers['set-cookie'] || []].flat();
       for (const c of set) {
         const [pair] = c.split(';');
         const eq = pair.indexOf('=');
         const name = pair.slice(0, eq).trim();
         if (/;\s*max-age=(0|-\d+)\b/i.test(c) || /;\s*expires=[^;]*\b(19\d\d|200\d)\b/i.test(c)) world.cookies.delete(name);
-        else world.cookies.set(name, pair.slice(eq + 1));
+        else {
+          world.cookies.set(name, pair.slice(eq + 1));
+          world.httpOnly[/;\s*httponly\b/i.test(c) ? 'add' : 'delete'](name);
+        }
       }
-      if (set.length) out['set-cookie'] = set.map((c) => `${c.replace(/;\s*(samesite|domain)=[^;]*/gi, '').replace(/;\s*(secure|partitioned)\b/gi, '')}; SameSite=None; Secure; Partitioned`);
+      // What an earlier world left in the browser goes. Only an answer can take away a cookie the page can't see.
+      const old = isOpening && mark !== `__klose=${world.epoch}` ? [...sent.keys()].map((k) => `${k}=; Path=/; Max-Age=0`) : [];
+      const cookiesOut = [...old, ...set].map((c) => `${c.replace(/;\s*(samesite|domain)=[^;]*/gi, '').replace(/;\s*(secure|partitioned)\b/gi, '')}; SameSite=None; Secure; Partitioned`);
+      if (cookiesOut.length) out['set-cookie'] = cookiesOut;
+      // On everything, not only pages: a worker's script has a policy of its own.
+      out['content-security-policy'] = policyFor(req.headers.host, stage.allow);
+      if (onward?.out && isOpening && answer.statusCode >= 300 && answer.statusCode < 400) {
+        answer.resume();
+        record({ method: 'LINK', url: onward.out, by: 'held', from: 'page', status: 0, at });
+        delete out.location;
+        return send(res, 200, heldPage(onward.out), { ...out, 'content-type': 'text/html; charset=utf-8' });
+      }
       const isPage = /^text\/html\b/i.test(answer.headers['content-type'] || '') && req.method !== 'HEAD';
       if (isCall && !isAsset && !(isPage && req.method === 'GET')) {
         record({ method: req.method, url: `${shown.pathname}${shown.search}`, by: answer.headers['x-klose-unanswered'] ? 'unanswered' : 'app', from: 'page', status: answer.statusCode, at });
@@ -558,9 +648,6 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
         answer.pipe(res);
         return;
       }
-      const host = req.headers.host;
-      const connect = ["'self'", 'blob:', 'data:', `ws://${host}`, `http://${host}`, ...stage.allow.flatMap((h) => [`https://${h}`, `wss://${h}`])].join(' ');
-      out['content-security-policy'] = `connect-src ${connect}; form-action 'self'`;
       out['cache-control'] = 'no-store';
       delete out.etag;
       res.writeHead(answer.statusCode, out);
@@ -588,7 +675,9 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
       const at = worldOfHost(req.headers.host);
       if (!at) return send(res, 403, { error: 'The Klose stage only answers requests addressed to localhost' });
       const url = new URL(req.url, 'http://app');
-      if (url.pathname.startsWith('/__klose/')) return await own(req, res, url, at);
+      const inside = url.pathname.startsWith('/__klose/');
+      if (fromAnotherSite(req, !inside)) return send(res, 403, { error: 'The Klose stage only answers its own pages' });
+      if (inside) return await own(req, res, url, at);
       await server.refresh();
       const buffer = await readAll(req);
       const reply = await worldFor(at).answer({ method: req.method, url: req.url, body: parseBody(buffer, req.headers['content-type']) });
@@ -615,8 +704,8 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
 
   // Hot reload's socket, and any of the app's own.
   server.on('upgrade', (req, socket, head) => {
-    if (!worldOfHost(req.headers.host) || state.phase !== 'ready') return socket.destroy();
-    const up = net.connect({ host: '127.0.0.1', port: appPort }, () => {
+    if (!worldOfHost(req.headers.host) || state.phase !== 'ready' || fromAnotherSite(req)) return socket.destroy();
+    const up = net.connect({ host: state.appHost || '127.0.0.1', port: appPort }, () => {
       const lines = [`${req.method} ${req.url} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
       up.write(`${lines.join('\r\n')}\r\n\r\n`);
@@ -628,6 +717,8 @@ export function createStageServer({ root, config, appPort, appOrigins = [], devS
   });
   return server;
 }
+
+const NO_FRAMEWORK = `Klose can't tell how this app is started. Put it in ${STAGE_FILE}: "command": "npm run dev -- --port {port}"`;
 
 /** Ends a process and everything it started. */
 function endTree(child, signal) {
@@ -650,11 +741,11 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
   const config = await loadStage(root, { withAnswers: true });
   if (!config) throw new StageError(`No ${STAGE_FILE} here. Run "klose stage up".`);
   const found = await stageFramework(root, config);
-  if (!found) throw new StageError(`Klose can't tell how this app is started. Put it in ${STAGE_FILE}: "command": "npm run dev -- --port {port}"`);
-  const { framework } = found;
+  if (!found) throw new StageError(NO_FRAMEWORK);
   const appPort = await freePort();
-  const state = { phase: 'starting', lines: [], refused: new Set(), problem: null };
+  const state = { phase: 'starting', lines: [], refused: new Set(), problem: null, framework: found.framework, appHost: null };
   let child = null;
+  const running = new Set();
   let stopping = false;
   let current = config;
   const startedWith = (c) => JSON.stringify([c.env, c.modules, c.allow, c.command]);
@@ -670,11 +761,14 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
     }
   };
 
-  async function launch() {
-    state.phase = 'starting';
+  async function launch(stillWanted) {
     let plan;
     try {
-      plan = await devCommand(root, current, framework, appPort);
+      const now = await stageFramework(root, current);
+      if (!now) throw new StageError(NO_FRAMEWORK);
+      state.framework = now.framework;
+      // The stage stays at the port it was started on, whatever the file says by now.
+      plan = await devCommand(root, { ...current, port: config.port }, now.framework, appPort);
     } catch (err) {
       say(err.message);
       state.phase = 'failed';
@@ -682,34 +776,54 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
     }
     const mine = spawn(plan.command, plan.args, { cwd: root, env: plan.env, shell: !!plan.shell, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     child = mine;
+    running.add(mine);
     mine.stdout.on('data', say);
     mine.stderr.on('data', say);
     mine.once('error', (err) => say(err.message));
     mine.once('exit', (code) => {
+      running.delete(mine);
       if (child !== mine || stopping) return;
       say(`The dev server stopped (${code ?? 'killed'}).`);
       state.phase = 'failed';
     });
-    while (child === mine && state.phase === 'starting' && !stopping) {
-      if (await portTaken(appPort)) {
-        if (child === mine && state.phase === 'starting') state.phase = 'ready';
+    while (state.phase === 'starting' && stillWanted()) {
+      const host = await listeningAt(appPort);
+      if (host) {
+        state.appHost = host;
+        if (state.phase === 'starting' && stillWanted()) state.phase = 'ready';
         break;
       }
       await wait(100);
     }
   }
 
-  async function relaunch() {
+  async function endDevServer() {
     const old = child;
     child = null;
-    if (old && old.exitCode === null) {
-      const gone = new Promise((resolve) => old.once('exit', resolve));
-      endTree(old, 'SIGTERM');
-      await Promise.race([gone, wait(4000)]);
-      endTree(old, 'SIGKILL');
-      for (let i = 0; i < 30 && (await portTaken(appPort)); i++) await wait(100);
-    }
-    await launch();
+    if (!old || old.exitCode !== null || old.signalCode !== null) return;
+    const gone = new Promise((resolve) => old.once('exit', resolve));
+    endTree(old, 'SIGTERM');
+    await Promise.race([gone, wait(4000)]);
+    endTree(old, 'SIGKILL');
+    for (let i = 0; i < 30 && (await listeningAt(appPort)); i++) await wait(100);
+  }
+
+  // One start at a time, and only the last one asked for: two at once would leave a dev server nobody stops.
+  let wanted = 0;
+  let turn = Promise.resolve();
+  function start() {
+    const mine = ++wanted;
+    const stillWanted = () => mine === wanted && !stopping;
+    state.phase = 'starting';
+    turn = turn.then(async () => {
+      if (!stillWanted()) return;
+      await endDevServer();
+      if (stillWanted()) await launch(stillWanted);
+    }).catch((err) => {
+      say(err.message);
+      state.phase = 'failed';
+    });
+    return turn;
   }
 
   // Read again when the file has changed since; a mistake in it keeps the last good one and says so.
@@ -727,11 +841,11 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
         seen = now;
         const next = await loadStage(root, { withAnswers: true });
         if (!next) return null;
-        state.problem = null;
+        state.problem = next.port === config.port ? null : `The stage is still at port ${config.port}. To move it to ${next.port}, run "klose stage down", then "klose stage up".`;
         const restart = startedWith(next) !== startedWith(current);
         current = next;
         seen = await stamp();
-        if (restart) void relaunch();
+        if (restart) void start();
         return next;
       } catch (err) {
         state.problem = err.message;
@@ -744,13 +858,8 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    const old = child;
-    if (old && old.exitCode === null && old.signalCode === null) {
-      const gone = new Promise((resolve) => old.once('exit', resolve));
-      endTree(old, 'SIGTERM');
-      await Promise.race([gone, wait(4000)]);
-      endTree(old, 'SIGKILL');
-    }
+    await turn;
+    await endDevServer();
     cleanUp();
     process.exit(0);
   };
@@ -762,7 +871,7 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
     }
   };
 
-  const server = createStageServer({ root, config, appPort, devServer: await usualDevServer(root), framework, bridgeFile, state, onStop: () => void stop(), reload });
+  const server = createStageServer({ root, config, appPort, devServer: await usualDevServer(root), framework: found.framework, bridgeFile, state, onStop: () => void stop(), reload });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, '127.0.0.1', resolve);
@@ -777,9 +886,9 @@ export async function runStage(root, { bridgeFile, out = process.stdout } = {}) 
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => void stop());
   process.on('exit', () => {
     cleanUp();
-    if (child) endTree(child, 'SIGKILL');
+    for (const p of running) endTree(p, 'SIGKILL');
   });
   // A request notices a changed stage.json; so does this, for a page that isn't asking for anything.
   setInterval(() => void server.refresh(), 1000).unref();
-  await launch();
+  await start();
 }

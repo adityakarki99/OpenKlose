@@ -256,8 +256,10 @@ export async function deleteProject(cwd, id) {
 
 export async function addNode(cwd, id, node) {
   assertLiveNode(node);
+  let before = [];
   const newNode = await withProject(cwd, id, async () => {
     const project = await readProjectFile(cwd, id);
+    before = [...(project.nodes || [])];
     const now = Date.now();
     const added = {
       id: randomUUID(),
@@ -272,7 +274,7 @@ export async function addNode(cwd, id, node) {
     await writeProjectFile(cwd, project);
     return added;
   });
-  await wroteLocally(cwd, [], [newNode]);
+  await wroteLocally(cwd, before, [newNode]);
   if (newNode.status === 'built' || newNode.code || newNode.variants) await syncHarness(cwd, newNode.status === 'built');
   return newNode;
 }
@@ -287,18 +289,19 @@ export async function updateNode(cwd, id, nodeId, updates) {
  * it becomes. Resolves to the node as saved.
  */
 export async function editNode(cwd, id, nodeId, change) {
-  const { previous, updatedNode } = await withProject(cwd, id, async () => {
+  const { before, previous, updatedNode } = await withProject(cwd, id, async () => {
     const project = await readProjectFile(cwd, id);
-    const previous = (project.nodes || []).find((n) => n.id === nodeId);
+    const before = project.nodes || [];
+    const previous = before.find((n) => n.id === nodeId);
     if (!previous) throw notFound(`Node ${nodeId} not found in project ${id}`, 'NODE_NOT_FOUND');
     const updatedNode = settleApproval(previous, change(previous));
     assertLiveNode({ comments: updatedNode.comments, variants: updatedNode.variants });
     project.nodes = project.nodes.map((n) => (n === previous ? updatedNode : n));
     project.updated_at = nextUpdatedAt(project.updated_at);
     await writeProjectFile(cwd, project);
-    return { previous, updatedNode };
+    return { before, previous, updatedNode };
   });
-  await wroteLocally(cwd, [previous], [updatedNode]);
+  await wroteLocally(cwd, before, [updatedNode]);
   // A sketch's file follows its code, its export and its turning built (or back).
   const sketchChanged =
     previous.code !== updatedNode.code || previous.exportName !== updatedNode.exportName || previous.name !== updatedNode.name || previous.url !== updatedNode.url || !same(previous.variants, updatedNode.variants);

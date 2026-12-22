@@ -86,7 +86,8 @@ export function tidySteps(steps) {
  * was done (null for typing, which doesn't leave the screen). `last` is the
  * screen when the recording was stopped: `{ path, heading, picture }`.
  *
- * Returns `[{ path, heading, picture, steps, leaves? }]`.
+ * Returns `[{ path, heading, picture, steps, leaves? }]`. A card can hold
+ * MAX_RECORDED_STEPS, so what came after that many has no screen.
  */
 export function screensOf(events, last) {
   const screens = [];
@@ -99,10 +100,12 @@ export function screensOf(events, last) {
   }
   screens.push({ ...last, steps: tidySteps(steps) });
   // Pressing something that changed nothing one can see is no screen of its own.
-  const kept = screens.filter((s, i) => {
-    const next = screens[i + 1];
-    return !next || !s.picture || next.picture !== s.picture || next.path !== s.path;
-  });
+  const kept = screens
+    .filter((s, i) => {
+      const next = screens[i + 1];
+      return !next || !s.picture || next.picture !== s.picture || next.path !== s.path;
+    })
+    .filter((s) => s.steps.length <= MAX_RECORDED_STEPS);
   // Too long to look at: the beginning and the end say the most.
   return kept.length <= MAX_FRAMES ? kept : [...kept.slice(0, MAX_FRAMES - 1), kept[kept.length - 1]];
 }

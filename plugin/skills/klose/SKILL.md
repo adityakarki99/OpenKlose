@@ -527,9 +527,11 @@ flow through several pages.
    it a few records. Prefer `data` (a list that can be added to and changed) over fixed answers, so
    that a flow through the app works. The login goes where the app keeps it: `localStorage`,
    `cookies`, or a stand-in module for the auth package.
-3. Pages that read a database on the server need a stand-in for the module that does it: `modules`.
-4. `states` holds the same app with something different: nothing there yet, a failed request.
-5. Reload the card and look again until `--refused` is empty for the pages you are working on.
+3. Pictures, fonts and scripts from other sites don't load until their host is in `allow`. Add one that
+   only serves files, such as an image CDN; leave out analytics, chat widgets and payment scripts.
+4. Pages that read a database on the server need a stand-in for the module that does it: `modules`.
+5. `states` holds the same app with something different: nothing there yet, a failed request.
+6. Reload the card and look again until `--refused` is empty for the pages you are working on.
 
 Stand-ins are the only thing you write for this: never change the app so that it runs on the stage,
 and never put a real key, password or person's data into `klose.stage/`. The stage runs the repo's

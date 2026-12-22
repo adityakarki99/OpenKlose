@@ -96,7 +96,7 @@ class Sources {
   }
 }
 
-const LITERAL = /(["'])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\.|\$\{(?:[^{}]|\{[^{}]*\})*\}|[^\\`])*`/g;
+const LITERAL = /(["'])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\.|\$\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|[^\\`$]|\$(?!\{))*`/g;
 
 function readSource(text) {
   const blanked = blankStringsAndComments(text);

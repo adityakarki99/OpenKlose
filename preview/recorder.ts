@@ -9,14 +9,13 @@
  */
 import { elementInfo, findElement } from '../lib/elementInfo.js';
 import { MAX_VALUE_CHARS } from '../server/recording.js';
+import { isSecret, safePath, standInFor } from './secret';
 
 type Report = (event: { step: any; path: string; heading: string }, picture: boolean) => void;
 
 const PRESSABLE =
   'a[href], button, summary, label, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="checkbox"], [role="switch"], [role="radio"], input[type="checkbox"], input[type="radio"], input[type="submit"], input[type="button"], input[type="image"]';
 const TYPED = 'input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]):not([type="file"]):not([type="hidden"]), textarea, [contenteditable=""], [contenteditable="true"]';
-/** Never kept, whatever is in them. */
-const SECRET = 'input[type="password"], input[autocomplete*="password"], input[autocomplete="one-time-code"], input[autocomplete^="cc-"]';
 
 const words = (text: string | null | undefined) => (text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
@@ -44,7 +43,7 @@ export const whereNow = () => {
   // The dialog on top, when it holds the page: one that lies beside it (aria-modal="false", or a plain role) is part of it.
   const dialog = shown('dialog:modal, [aria-modal="true"]').pop();
   const heading = dialog ? words(dialog.getAttribute('aria-label')) || words(document.getElementById(dialog.getAttribute('aria-labelledby') || '')?.textContent) || words(shown('h1, h2, h3', dialog)[0]?.innerText) : '';
-  return { path: location.pathname + location.search + location.hash, heading: heading || words(shown('h1')[0]?.innerText) || words(document.title) };
+  return { path: safePath(location), heading: heading || words(shown('h1')[0]?.innerText) || words(document.title) };
 };
 
 /** What a press on `target` is a press of: the button or link around it, or whatever looks pressable. */
@@ -65,7 +64,6 @@ function pressed(target: HTMLElement): HTMLElement | null {
   return el;
 }
 
-const isSecret = (el: Element) => el.matches(SECRET);
 const valueOf = (el: HTMLElement) => ('value' in el ? String((el as HTMLInputElement).value) : el.innerText);
 
 /** Starts watching. `flush` reports what is being typed, `stop` ends it. */
@@ -177,12 +175,16 @@ function type(el: HTMLElement, value: string) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** Does one recorded step. Throws when what it was done to isn't there. */
-export async function act(root: HTMLElement, step: any) {
+/**
+ * Does one recorded step. Throws when what it was done to isn't there.
+ * `begin` is called once it is found, right before anything is done to it.
+ */
+export async function act(root: HTMLElement, step: any, begin: () => Promise<void>) {
   const el = await waitFor(root, step);
+  await begin();
   el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (step.kind === 'fill') {
-    type(el, step.secret ? 'stand-in-password' : step.value ?? '');
+    type(el, step.secret ? standInFor(el) : step.value ?? '');
   } else if (step.kind === 'choose') {
     const option = Array.from((el as HTMLSelectElement).options || []).find((o) => o.text.trim() === step.value);
     if (!option) throw new Error(`“${step.value}” isn't one of the choices in “${step.label}”`);

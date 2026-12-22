@@ -110,6 +110,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
   // The hosted canvas and a shared canvas never reach the author's machine,
   // and a stranger's project must not make this browser fetch localhost.
   const mayDraw = allowed && !STATIC && !currentShare();
+  const onStage = !!app?.onStage;
   const [phase, setPhase] = useState<Phase>('probing');
   const [bridged, setBridged] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -123,6 +124,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
   // Playing a recording back: how many steps are done, the one being done now, and what stopped it.
   const [play, setPlay] = useState<{ done: number; loads: number; problem?: string }>({ done: 0, loads: 0 });
   const actingRef = useRef<string | null>(null);
+  const begunRef = useRef(false); // what it was to be done to was found, and it is being done
 
   // The origin messages must come from. A page that navigates the frame
   // elsewhere stops matching, so it is simply not bridged.
@@ -234,8 +236,10 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
         stopHello();
         setBridge(true);
         // A page that loaded anew in the middle of a step did what the step asked for.
-        const acting = actingRef.current !== null;
+        // One that was still looking for what to press has it to do on this page.
+        const acting = begunRef.current;
         actingRef.current = null;
+        begunRef.current = false;
         setPlay((p) => ({ ...p, done: p.done + (acting ? 1 : 0), loads: p.loads + 1 }));
         handlers.current.onBridgeReady?.();
         return;
@@ -268,9 +272,13 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
           handlers.current.onRecorded?.({ step: message.step, path: String(message.path || '/'), heading: String(message.heading || ''), picture });
           break;
         }
+        case 'acting':
+          if (message.id === actingRef.current) begunRef.current = true;
+          break;
         case 'acted':
           if (message.id !== actingRef.current) break;
           actingRef.current = null;
+          begunRef.current = false;
           setPlay((p) => (message.ok ? { ...p, done: p.done + 1 } : { ...p, problem: typeof message.message === 'string' ? message.message : 'That step could not be done' }));
           break;
       }
@@ -309,6 +317,8 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
 
   useEffect(() => {
     if (!mayDraw) return;
+    // The canvas knows the stage is running, and the stage only answers its own pages.
+    if (onStage) return setPhase('loading');
     let cancelled = false;
     setPhase('probing');
     const controller = new AbortController();
@@ -321,7 +331,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
       cancelled = true;
       controller.abort();
     };
-  }, [url, mayDraw]);
+  }, [url, mayDraw, onStage]);
 
   useEffect(() => {
     if (phase !== 'loading') return;

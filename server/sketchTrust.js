@@ -81,12 +81,17 @@ const inUse = (root) => existsSync(path.join(root, HARNESS_CONFIG_FILE));
  * `before` to `after`. Code that this write changed or added becomes trusted,
  * unless that exact code was seen arriving from elsewhere: a canvas tab can
  * hold a synced version in memory and save it back later, and that is still
- * not something written here.
+ * not something written here. Nor is code that was on this canvas already
+ * without being trusted: keeping a synced version, or copying its card, only
+ * moves it to another id. Code that is trusted stays so wherever it goes.
  */
 export async function noteLocalWrite(root, before, after) {
   if (!inUse(root)) return;
   const was = new Map(withVariants((before || []).filter(Boolean)).map((n) => [n.id, n]));
   const trust = await readTrust(root);
+  const records = Object.values(trust.nodes);
+  const trusted = new Set(records.map((r) => r.ok));
+  const notFromHere = new Set([...records.flatMap((r) => r.foreign || []), ...[...was.values()].filter(hasCode).map((n) => codeHash(n.code))]);
   let changed = false;
   for (const node of withVariants(after)) {
     if (!hasCode(node)) continue;
@@ -94,7 +99,7 @@ export async function noteLocalWrite(root, before, after) {
     if (prev && prev.code === node.code) continue;
     const hash = codeHash(node.code);
     const entry = trust.nodes[node.id] || {};
-    if (entry.ok === hash || (entry.foreign || []).includes(hash)) continue;
+    if (entry.ok === hash || (!trusted.has(hash) && notFromHere.has(hash))) continue;
     trust.nodes[node.id] = { ...entry, ok: hash };
     changed = true;
   }

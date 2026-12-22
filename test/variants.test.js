@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import * as store from '../server/store.js';
-import { MAX_VARIANTS, builtVariant, chosenVariant, keepVariant, variantLetter, variantNode, variantsProblem, withVariants } from '../server/variants.js';
+import { MAX_VARIANTS, builtVariant, chosenVariant, keepVariant, unkeepVariant, variantLetter, variantNode, variantsProblem, withVariants } from '../server/variants.js';
 import { buildFeedbackText, commentsToSend, countNew, markSent } from '../lib/feedback.js';
 import { mergeSketches } from '../lib/merge.js';
 import { mergeShared } from '../server/shareCore.js';
@@ -148,4 +148,21 @@ test('the copy kept of a design both sides rewrote starts without the versions',
   assert.equal(nodes[0].variants.length, 2);
   assert.equal(nodes[1].code, 'theirs');
   assert.equal(nodes[1].variants, undefined);
+});
+
+test('taking back a kept version leaves what was said and added since', () => {
+  const said = (id, more = {}) => ({ id, text: id, createdAt: 1, ...more });
+  const before = { id: 'n', name: 'Card', status: 'sketch', code: 'old', variants: [{ id: 'aa', code: 'a' }, { id: 'bb', code: 'b' }], comments: [said('c1', { variant: 'aa' }), said('c2', { variant: 'bb' }), said('c3')] };
+  const kept = keepVariant(before, 'aa', 50);
+  assert.equal(kept.comments[1].resolvedAt, 50);
+  const later = { ...kept, comments: [...kept.comments.map((c) => (c.id === 'c3' ? { ...c, resolvedAt: 60 } : c.id === 'c1' ? { ...c, replies: [{ text: 'done' }] } : c)), said('c4')] };
+  const back = unkeepVariant(later, before);
+  assert.equal(back.code, 'old');
+  assert.deepEqual(back.variants, before.variants);
+  assert.deepEqual(back.comments, [said('c1', { variant: 'aa', replies: [{ text: 'done' }] }), said('c2', { variant: 'bb' }), said('c3', { resolvedAt: 60 }), said('c4')]);
+
+  const real = { ...before, status: 'built' };
+  const chosen = keepVariant(real, 'aa');
+  const undone = unkeepVariant({ ...chosen, variants: [...chosen.variants, { id: 'cc', code: 'c' }] }, real);
+  assert.deepEqual(undone.variants.map((v) => [v.id, !!v.chosen]), [['aa', false], ['bb', false], ['cc', false]]);
 });

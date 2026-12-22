@@ -14,6 +14,8 @@
  * request is made at any point.
  */
 
+import { isSecret } from './secret';
+
 // XML namespaces. These are identifiers, not addresses: nothing is fetched
 // from them, which matters because the sandbox is not allowed to make requests.
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -65,7 +67,12 @@ function copyLiveState(source: Element, clone: Element): void {
   const sourceChildren = Array.from(source.children);
   const cloneChildren = Array.from(clone.children);
 
-  if (source instanceof HTMLInputElement && clone instanceof HTMLInputElement) {
+  if (isSecret(source) && 'value' in source) {
+    // Always as many dots, so not even the length is told.
+    const hidden = source.value ? '••••••••' : '';
+    if (source instanceof HTMLTextAreaElement) clone.textContent = hidden;
+    else clone.setAttribute('value', hidden);
+  } else if (source instanceof HTMLInputElement && clone instanceof HTMLInputElement) {
     clone.setAttribute('value', source.value);
     if (source.checked) clone.setAttribute('checked', 'checked');
     else clone.removeAttribute('checked');

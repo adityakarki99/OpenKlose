@@ -217,3 +217,25 @@ test('playback stops, and says where, when the page has nothing like what was pr
   await app.getByRole('heading', { name: 'New event' }).waitFor();
   await page.close();
 });
+
+test('a real page takes a comment on one of its elements, and the agent is told which page it is', { skip }, async () => {
+  const { page, project, cards: [card], frames: [app] } = await open({});
+  await app.getByText('Spring launch').waitFor();
+  await select(card);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByText('Click an element in the sketch to comment on just that.').waitFor();
+  await press(page, card, app.getByRole('button', { name: 'New event' }));
+  await page.getByRole('img', { name: 'Element for the next comment' }).waitFor();
+  await page.getByLabel(/^Comment on Events/).fill('Make this better');
+  await page.getByRole('button', { name: 'Add comment' }).click();
+  let feedback = [];
+  for (let i = 0; i < 60 && !feedback.length; i++) {
+    await page.waitForTimeout(100);
+    feedback = (await store.listFeedback(cwd)).filter((f) => f.projectId === project.id);
+  }
+  assert.equal(feedback[0].text, 'Make this better');
+  assert.equal(feedback[0].element.text, 'New event');
+  assert.equal(feedback[0].route, '/');
+  await app.getByRole('heading', { name: 'Events' }).waitFor();
+  await page.close();
+});

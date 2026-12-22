@@ -120,6 +120,8 @@ export function validateStage(raw) {
   if (command !== undefined && !command.includes('{port}')) return { error: 'command must contain {port}: the stage picks the port the dev server listens on' };
   if (!isObject(env) || !Object.entries(env).every(([k, v]) => /^[A-Za-z_]\w*$/.test(k) && typeof v === 'string')) return { error: 'env must map variable names to strings' };
   if (!isObject(modules)) return { error: `modules must map what is imported to a stand-in file, e.g. { "@/lib/db": "${STAGE_DIR}/db.ts" }` };
+  // Klose swaps modules in the Vite or Next.js it starts itself; anything else would quietly run the real ones.
+  if (command && Object.keys(modules).length) return { error: 'modules only work in a Vite or Next.js app that Klose starts itself, not with "command"' };
   for (const [from, to] of Object.entries(modules)) {
     if (!from.trim() || /["\r\n\\]/.test(from)) return { error: `modules: ${JSON.stringify(from)} isn't something a file can import` };
     if (!isRepoFile(to)) return { error: `modules[${JSON.stringify(from)}] must be a file inside the repo (relative, no "..")` };
@@ -361,6 +363,10 @@ export function createWorld(scenario, handlers = []) {
     return { origin, pathname, items: clone(items), key, wrap, wrapOne };
   });
   const seen = [];
+  const saw = ({ method, origin, pathname, search }) => {
+    seen.push({ method, origin, pathname, search });
+    if (seen.length > 1000) seen.splice(0, 500);
+  };
 
   const data = Object.fromEntries(Object.keys(scenario.data).map((path, i) => [path, collections[i].items]));
 
@@ -404,14 +410,13 @@ export function createWorld(scenario, handlers = []) {
         }
         if (fit) reply = answerCollection(fit.c, fit.params, fit.id, request);
       }
-      if (reply) seen.push(request);
+      if (reply) saw(request);
       return reply;
     },
     /** A request the app answered itself still counts as having happened. */
     note({ method, url }) {
       const u = new URL(url, 'http://app');
-      seen.push({ method, origin: /^https?:/i.test(url) ? u.origin.toLowerCase() : null, pathname: u.pathname, search: u.searchParams });
-      if (seen.length > 1000) seen.splice(0, 500);
+      saw({ method, origin: /^https?:/i.test(url) ? u.origin.toLowerCase() : null, pathname: u.pathname, search: u.searchParams });
     },
   };
 }

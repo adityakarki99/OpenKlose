@@ -19,7 +19,7 @@ if (settings && !globalThis.__kloseStage) {
 
   const isLocal = (host) => {
     const name = String(host || 'localhost').toLowerCase().replace(/^\[|\]$/g, '');
-    return name === 'localhost' || name.endsWith('.localhost') || name === '::1' || name === '0.0.0.0' || name === '::' || /^(::ffff:)?127\./.test(name);
+    return name === 'localhost' || name.endsWith('.localhost') || name === '::1' || name === '0.0.0.0' || name === '::' || (net.isIPv4(name.replace(/^::ffff:/, '')) && /^(::ffff:)?127\./.test(name));
   };
   const allowed = (host, port) =>
     settings.allow.some((entry) => {
@@ -72,7 +72,8 @@ if (settings && !globalThis.__kloseStage) {
         Object.assign(opts, input);
         callback = typeof options === 'function' ? options : callback;
       }
-      const host = opts.hostname || String(opts.host || 'localhost').replace(/:\d+$/, '');
+      const named = String(opts.host || 'localhost');
+      const host = opts.hostname || (net.isIP(named) ? named : named.replace(/:\d+$/, ''));
       if (opts.socketPath || isLocal(host)) return real.apply(this, args.filter((a) => a !== undefined));
       const port = opts.port && Number(opts.port) !== (scheme === 'https' ? 443 : 80) ? `:${opts.port}` : '';
       const to = new URL(standIn(`${scheme}://${host}${port}${opts.path || '/'}`));

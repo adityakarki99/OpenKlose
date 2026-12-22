@@ -476,8 +476,8 @@ board, live: click through it, fill in its forms, point at something and say "ma
 
 It runs on a **stage**: whatever the app reaches for outside itself (its API, its login, email,
 payments) is answered by stand-ins from `klose.stage/stage.json`, which your agent writes and you can
-read. Requests nobody answers are refused and listed, so nothing real is changed or sent while you
-play with it. Lists in the stand-in data behave like an API: create something and it is there on the
+read. Requests nobody answers are refused and listed, and so are pictures and scripts from other
+sites until you allow their host, so nothing real is changed or sent while you play with it. Lists in the stand-in data behave like an API: create something and it is there on the
 next page. The same page can be shown in another state, such as empty or signed out.
 
 The stage runs your code on your machine, just as `npm run dev` does. It keeps the app's requests to
@@ -489,7 +489,7 @@ other machines in; a program on your own machine, such as a local database, can 
   arrows show where it leads and what is pressed to get there.
 - **Recorded.** Select a page, press **Record a flow** and use the app. Every screen becomes a linked
   card with a picture; **Live** plays the steps up to it again, in the real app. What is typed into
-  password and card fields is never kept.
+  password, card and code fields is never kept, in the steps or in the pictures.
 - **Described.** `/klose-flow` turns a description into frames for every step and state, and checks
   them against the pages and links that exist.
 

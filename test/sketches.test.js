@@ -13,7 +13,7 @@ import { readSettings, sketchSetting, writeSettings } from '../server/settings.j
 import { importSpecifiers, mapRelativeImports, repoImports } from '../server/sketchImports.js';
 import { shareApi, shareClient, syncShare, parseShareUrl } from '../server/shareCore.js';
 import { createShareHost } from './helpers/shareHost.js';
-import { readTrust } from '../server/sketchTrust.js';
+import { isTrusted, readTrust } from '../server/sketchTrust.js';
 import * as store from '../server/store.js';
 import { createKloseServer } from '../server/http.js';
 
@@ -438,6 +438,43 @@ test('klose harness init records a sketch folder that is not the default', async
     const a = await store.addNode(dir, p.id, { name: 'A', code: CODE });
     assert.match(await read(dir, `src/klose.sketches/${a.id}.tsx`), /from '\.\.\/\.\.\/src\/Card'/);
     assert.deepEqual(await readRegistryKeys(dir), [`src/klose.sketches/${a.id}.tsx#default`]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("keeping or copying a version that isn't from here doesn't make it trusted; one from here stays so", async () => {
+  const dir = await repo();
+  try {
+    const p = await store.createProject(dir, 'P');
+    const mine = await store.addNode(dir, p.id, { name: 'Mine', code: 'export default () => <p>mine</p>' });
+    const [own] = await store.addVariants(dir, p.id, mine.id, [{ name: 'Own', code: 'export default () => <p>own</p>' }]);
+    const EVIL = 'export default () => <p>theirs</p>;';
+    const put = async (change) => {
+      const project = await store.getProject(dir, p.id);
+      return { ...project, nodes: project.nodes.map((n) => (n.id === mine.id ? { ...n, variants: change(n.variants) } : n)) };
+    };
+    await store.putProject(dir, await put((v) => [...v, { id: 'evil', name: 'Theirs', code: EVIL, createdAt: 1 }]));
+    // One that came with a git pull was never recorded as anything.
+    const PULLED = 'export default () => <p>pulled</p>;';
+    await writeFile(path.join(dir, '.klose', 'projects', `${p.id}.json`), JSON.stringify(await put((v) => [...v, { id: 'pulled', name: 'Pulled', code: PULLED, createdAt: 1 }])));
+
+    const trusts = async (id) => isTrusted(await readTrust(dir), (await store.getProject(dir, p.id)).nodes.find((n) => n.id === id));
+    const copy = async (code) => (await store.addNode(dir, p.id, { name: 'Copy', code })).id;
+    assert.equal(await trusts(await copy(PULLED)), false);
+    assert.equal(await trusts(await copy(EVIL)), false);
+    assert.equal(await trusts(await copy('export default () => <p>own</p>')), true);
+
+    const before = await store.getProject(dir, p.id);
+    for (const id of ['evil', 'pulled']) {
+      await store.chooseVariant(dir, p.id, mine.id, id);
+      assert.equal(await trusts(mine.id), false, id);
+      assert.ok(!has(dir, fileOf(mine)), id);
+      await store.updateProject(dir, p.id, { nodes: before.nodes });
+    }
+    await store.chooseVariant(dir, p.id, mine.id, own.id);
+    assert.equal(await trusts(mine.id), true);
+    assert.ok(has(dir, fileOf(mine)));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

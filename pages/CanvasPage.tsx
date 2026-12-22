@@ -27,7 +27,7 @@ import { FlowArrows } from '../components/Canvas/FlowArrows';
 import { RecordBar } from '../components/Canvas/RecordBar';
 import type { RecordedEvent, Shot } from '../components/Runtime/LivePreview';
 import { resetStage, useFlowGraph, useStage } from '../services/stageService';
-import { flowPlace, recordedNodes, screensOf, stepText } from '../server/recording.js';
+import { MAX_RECORDED_STEPS, flowPlace, recordedNodes, screensOf, stepText, tidySteps } from '../server/recording.js';
 import { matchRoute } from '../server/links.js';
 import { ShortcutsDialog } from '../components/Canvas/ShortcutsDialog';
 import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
@@ -40,7 +40,7 @@ import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
 import { withReply } from '../server/thread.js';
-import { isReal, keepVariant, variantLetter } from '../server/variants.js';
+import { isReal, keepVariant, unkeepVariant, variantLetter } from '../server/variants.js';
 import { MAX_SNAPSHOT_CHARS, placeNode, settleApproval } from '../server/storeCore.js';
 import { STATIC } from '../lib/mode';
 import { currentShare } from '../lib/shareSession';
@@ -433,7 +433,8 @@ const CanvasPage: React.FC = () => {
       setSelectedNodeId(null);
       showNodeRef.current = added.map((n) => n.id);
       setRecording(null);
-      showToast({ message: `Saved “${name}”, ${added.length} screen${added.length === 1 ? '' : 's'}` });
+      const cut = tidySteps(events.map((e) => e.step)).length > MAX_RECORDED_STEPS;
+      showToast({ message: `Saved “${name}”, ${added.length} screen${added.length === 1 ? '' : 's'}${cut ? `. It holds the first ${MAX_RECORDED_STEPS} things you did.` : ''}` });
     } catch (err) {
       setRecording((r) => r && { ...r, saving: false });
       showToast({ message: err instanceof Error ? err.message : 'The recording could not be saved', tone: 'error' });
@@ -575,7 +576,7 @@ const CanvasPage: React.FC = () => {
         label: 'Undo',
         onClick: () => {
           // Only what keeping changed: anything done since stays.
-          setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, code: node.code, exportName: node.exportName, variants: node.variants, comments: node.comments, approval: node.approval, updatedAt: Date.now() } : n)));
+          setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...unkeepVariant(n, node), updatedAt: Date.now() } : n)));
           setViews((prev) => ({ ...prev, [nodeId]: variantId }));
         },
       },

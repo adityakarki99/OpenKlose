@@ -116,3 +116,13 @@ test('a designed flow is held against what the code does', () => {
   assert.equal(moves[0].link.label, 'Events');
   assert.equal(checkFlow({ nodes: [step(1, '/'), step(2, '/events/1')] }, graph).moves[0].found, 'around');
 });
+
+test('a line of many parts in a template is read in no time', async () => {
+  const root = await app({
+    'package.json': { dependencies: { 'react-router-dom': '7' } },
+    'src/App.tsx': "import { Route, Link } from 'react-router-dom';\nexport const A = () => <><Route path=\"/\" element={<A />} /><Link to={`" + '${a}'.repeat(60) + "\n ${ {` } /></>;\n",
+  });
+  const start = performance.now();
+  await readFlowGraph(root);
+  assert.ok(performance.now() - start < 1500);
+});

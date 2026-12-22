@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { arrowLine, arrowsFor } from '../lib/arrows.js';
-import { flowPlace, recordedNodes, recordedProblem, recordingsOf, screensOf, stepProblem, stepText, stepsBetween, tidySteps } from '../server/recording.js';
+import { MAX_RECORDED_STEPS, flowPlace, recordedNodes, recordedProblem, recordingsOf, screensOf, stepProblem, stepText, stepsBetween, tidySteps } from '../server/recording.js';
 import { liveNodeProblem } from '../server/storeCore.js';
 
 const element = (text, locator, tagName = 'button') => ({ tagName, text, classes: '', path: tagName, locator });
@@ -96,4 +96,11 @@ test('an arrow leaves and arrives on the sides that face each other', () => {
   assert.deepEqual([left.from.x, left.to.x], [200, 100]);
   const down = arrowLine(a, { x: 0, y: 300, width: 100, height: 100 });
   assert.deepEqual([down.from, down.to], [{ x: 50, y: 100 }, { x: 50, y: 300 }]);
+});
+
+test('a recording too long for a card is cut, not refused', () => {
+  const events = Array.from({ length: 260 }, (_, i) => ({ step: click(`Row ${i}`), path: `/rows/${i}`, heading: `Row ${i}`, picture: `p${i}` }));
+  const screens = screensOf(events, { path: '/end', heading: 'End', picture: 'end' });
+  assert.ok(screens.length > 1);
+  assert.ok(screens.every((s) => s.steps.length <= MAX_RECORDED_STEPS));
 });

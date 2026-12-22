@@ -27,6 +27,7 @@ export type BridgeMessage =
   | { klose: 'bridge'; nonce: string; type: 'pins'; pins: PinPosition[] }
   | { klose: 'bridge'; nonce: string; type: 'captured'; id: string; dataUrl?: string; message?: string; path?: string; heading?: string }
   | { klose: 'bridge'; nonce: string; type: 'recorded'; step: RecordedStep; path: string; heading: string; picture?: string }
+  | { klose: 'bridge'; nonce: string; type: 'acting'; id: string }
   | { klose: 'bridge'; nonce: string; type: 'acted'; id: string; ok: boolean; message?: string }
   | { klose: 'bridge'; nonce: string; type: 'contentSize'; width: number; height: number };
 

@@ -204,6 +204,8 @@ export interface StyleTarget extends SelectedElementInfo {
   /** Its place among the `count` elements of the preview with this tag and these classes. */
   index: number;
   count: number;
+  /** How it comes out on screen. An older bridge script sends none. */
+  look?: { color: string; background: string; border: string; size: string; weight: string; align: string };
 }
 
 /** Where a commented element sits inside its sketch's preview, in preview pixels. */

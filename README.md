@@ -504,15 +504,19 @@ right there; your answer goes back with the next **Copy for agent**.
 ### Change styles with your tokens
 
 Small visual changes don't need the agent. Press **Style** in the bar at the bottom (or **S**) and
-click an element in a sketch. The panel lists its background, text and border colours, corner radius,
-shadow, type, padding, margin and gap, with hover and breakpoint variants on their own lines, and
-offers **your repo's tokens** for each. A choice shows at once, is saved in the sketch's code, and
-undoes like any other edit. The path at the top of the panel moves to the elements around the one you
-clicked.
+click what you want to change. Colours are dots, sizes are sliders from less to more, and weight and
+alignment are buttons. Pointing at a choice shows it on the element; clicking, or letting go of the
+slider, keeps it. Every choice is one of **your repo's tokens** where it has them, is saved in the
+sketch's code, and undoes like any other edit. **Put it back** undoes everything since you clicked.
+
+The panel starts with what people change on that kind of element. The rest, and how it looks under the
+pointer or on wider screens, is under **More options**. The path at the top (`Section › Row › Button`)
+moves to what is around it; hovering a step outlines it first. When a background changes, its hover
+colour and the text colour your tokens pair with it (`primary` and `primary-foreground`) change too.
 
 No AI model is called. Klose changes a class only where the sketch's code writes it for that element.
 When it can't be sure, for example because a component draws the element or the class comes from a
-variable, it says so and offers to put the element in a comment for the agent. Colours are only ever
+variable, it says so, and offers what is around it or a comment for the agent. Colours are only ever
 your tokens; Tailwind's own steps are offered for spacing, and for radius, shadow and type where your
 repo defines none. Built cards and live pages can't be styled here, because they show your real
 files, which the agent edits.

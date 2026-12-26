@@ -59,14 +59,16 @@ export const Crumbs: React.FC<{
   /** The one under the pointer or the keyboard, if it isn't the current one. */
   onPreview?: (element: SelectedElementInfo | null) => void;
   look?: keyof typeof CRUMB;
+  /** What to call each, if not its tag. */
+  nameOf?: (index: number) => string;
   title?: (element: SelectedElementInfo, index: number) => string;
   className?: string;
-}> = ({ label, around, index, onIndexChange, onPreview, look = 'point', title = describeElement, className = '' }) => {
+}> = ({ label, around, index, onIndexChange, onPreview, look = 'point', nameOf, title = describeElement, className = '' }) => {
   const preview = useRef(onPreview);
   preview.current = onPreview;
   useEffect(() => () => preview.current?.(null), []);
   return (
-    <nav aria-label={label} className={`flex min-w-0 flex-wrap items-center gap-0.5 font-mono text-xs ${className}`} onMouseLeave={() => onPreview?.(null)} onBlur={() => onPreview?.(null)}>
+    <nav aria-label={label} className={`flex min-w-0 flex-wrap items-center gap-0.5 ${nameOf ? 'text-[13px]' : 'font-mono text-xs'} ${className}`} onMouseLeave={() => onPreview?.(null)} onBlur={() => onPreview?.(null)}>
       {around.map((element, i) => ({ element, i })).reverse().map(({ element, i }) => {
         const consider = () => onPreview?.(i === index ? null : element);
         return (
@@ -84,7 +86,7 @@ export const Crumbs: React.FC<{
               title={title(element, i)}
               className={`min-h-6 whitespace-nowrap rounded px-1.5 ${i === index ? CRUMB[look] : 'text-app-muted hover:bg-app-surface-soft hover:text-app-primary'}`}
             >
-              {crumbName(element, around)}
+              {nameOf ? nameOf(i) : crumbName(element, around)}
             </button>
           </React.Fragment>
         );

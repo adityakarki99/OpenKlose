@@ -28,6 +28,8 @@ interface PreviewProps {
   /** When true, hovering highlights elements and a click reports the element instead of interacting with it. */
   isInspecting?: boolean;
   /** Called with the clicked element's info while inspecting. */
+  /** Classes to show on one element without changing the code. */
+  trial?: { element: SelectedElementInfo; classes: string } | null;
   onElementSelect?: (info: SelectedElementInfo, targets: StyleTarget[]) => void;
   /** Called with the rendered component's own size, so the frame can be fitted to it. */
   onContentSize?: (size: { width: number; height: number }) => void;
@@ -79,7 +81,7 @@ export function loadThemeCss(): Promise<string> {
  * cannot read a cross-origin frame's pixels.
  */
 const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
-  { code, exportName, interactive = true, isInspecting = false, onElementSelect, onContentSize, pinTargets, onPins },
+  { code, exportName, interactive = true, isInspecting = false, trial, onElementSelect, onContentSize, pinTargets, onPins },
   ref
 ) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -261,6 +263,11 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     setError(null);
     postToFrame({ type: 'render', code, name: exportName });
   }, [ready, themeCss, code, exportName, postToFrame]);
+
+  // After the render effect: a choice that is made replaces the trial of it, with no step back in between.
+  useEffect(() => {
+    if (ready) postToFrame({ type: 'try', element: trial?.element, classes: trial?.classes });
+  }, [ready, trial, postToFrame]);
 
   // A broken/corrupt local installation should fail clearly instead of leaving
   // the preview spinner up forever.

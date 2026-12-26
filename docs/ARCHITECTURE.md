@@ -312,7 +312,10 @@ to every elevated surface on the canvas (the panels, the sketch frames, the bars
   go to the comment box. Token names and values come from the CSS previews render with, through
   `server/tokens.js`, which the token check shares. The panel remembers the element's classes for
   each version of the code it wrote, so undo and redo keep the pick; any other version (the agent's)
-  drops it. The panel is a slip like a comment's, placed beside the element it changes. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
+  drops it. `lib/styleWords.js` turns rows into what the panel shows: names for elements and tokens,
+  the first few colours, and sizes as sorted stops (`scaleFor`). A choice being pointed at is only a
+  `try` message: the sandbox sets the classes on that element, so the sketch isn't drawn again and the
+  code isn't touched. A sketch drawn by a dev server shows a choice once it is made. The panel is a slip like a comment's, placed beside the element it changes. Not offered on built or `url` cards. The panel is a lazy chunk, because it brings
   `@babel/parser`.
 - A comment can optionally carry an `element` (`SelectedElementInfo`): the sandbox reports the
   clicked element's tag/text/classes/DOM-path — plus a `locator`, its nth-child path from the preview

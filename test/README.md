@@ -32,6 +32,7 @@ in ways a diff won't show you.
 | `changes.test.js` | `lib/changes.js` — which differences from disk count as the agent changing a sketch, and how they're summarised |
 | `pins.test.js` | `lib/pins.js` — element locators, and matching an older comment's element when it has none |
 | `browser-preview.test.js` | The built sandbox in headless Chromium (skipped without Playwright and `web/dist`) |
+| `browser-dev-server.test.js` | The canvas under `npm run dev` in headless Chromium: a sandboxed preview loads its scripts from Vite, and `/api` stays closed to a `null` origin. Needs Playwright, not `web/dist` |
 | `browser-canvas.test.js` | The built canvas in headless Chromium: opening saves nothing, the agent's writes merge with unsaved edits and can't be undone, copy → sent → resolved, delete + Undo, zoom (keys, and a wheel over a preview), light-theme contrast. Same skip rule |
 | `browser-canvas-ui.test.js` | How the canvas behaves in use: a file opens clear of the rail and tray, half-written comments are kept, Escape order, keyboard selection and menu, comment delete + Undo, a failed save and its retry, previews following the theme. Same skip rule |
 | `style-edit.test.js` | `lib/styleEdit.js` — an element's classes as decisions, the tokens offered for each, finding the element in the sketch's code (and refusing when that is a guess), and changing one class in place |

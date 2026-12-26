@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFeedbackText, commentStatus, commentsToSend, countNew, describeElement, markSent, openComments, timeAgo, triageSummary, triageSummaryLine } from '../lib/feedback.js';
+import { buildDrawText, buildFeedbackText, commentStatus, commentsToSend, countNew, describeElement, markSent, openComments, timeAgo, triageSummary, triageSummaryLine } from '../lib/feedback.js';
 
 const button = { tagName: 'button', text: 'Subscribe', classes: 'rounded-xl', path: 'div > button' };
 
@@ -122,4 +122,12 @@ test('a triaged comment carries its triage line, and the summary counts by effor
   assert.deepEqual(triageSummary(nodes), { quick: 1, moderate: 0, rethink: 1, untriaged: 1, triaged: 2 });
   assert.equal(triageSummaryLine(nodes), '1 quick · 1 rethink');
   assert.equal(triageSummaryLine([{ id: 'n', name: 'x', comments: [] }]), '');
+});
+
+test('a sketch that is only described is handed over with what it should be and which card to draw it on', () => {
+  const text = buildDrawText({ projectId: 'p1', projectName: 'Billing', node: { id: 'n1', name: 'Plans', description: ' Three plans ', notes: 'Middle one stands out' } });
+  assert.match(text, /^Draw the "Plans" sketch .*id p1, node n1/);
+  assert.match(text, /\n\nThree plans\n\nNotes: Middle one stands out\n\n/);
+  assert.match(text, /project update-node p1 n1/);
+  assert.doesNotMatch(buildDrawText({ projectId: 'p1', projectName: 'Billing', node: { id: 'n1', name: '', description: 'x' } }), /Notes:/);
 });

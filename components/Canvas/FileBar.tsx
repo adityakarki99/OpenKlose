@@ -66,8 +66,8 @@ interface FileBarProps {
  * writing it into the repo. What is rarely needed is behind ⋯.
  */
 export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refreshKey, onFlush, onNavigate, nodes, onSelectNode, saveStatus, isDirty, onSave, onOpenContext, onShowShortcuts, children }) => {
-  const { settings, updateSettings } = useSettings();
-  const isLight = settings.themeMode === 'light';
+  const { theme, updateSettings } = useSettings();
+  const isLight = theme === 'light';
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [openIds, setOpenIds] = useState<string[]>(() => {
     const ids = readOpenFiles();
@@ -265,7 +265,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
           );
         })}
       </div>
-      <button type="button" onClick={() => onNavigate('/projects')} title="Open another file" aria-label="Open another file" className="btn-icon self-center max-sm:hidden">
+      <button type="button" onClick={() => onNavigate('/projects')} title="Open or make another file" aria-label="Open or make another file" className="btn-icon self-center max-sm:hidden">
         <Plus size={16} />
       </button>
 
@@ -321,7 +321,7 @@ export const FileBar: React.FC<FileBarProps> = ({ projectId, projectName, refres
           </span>
         )}
         <Menu label="More" button={<MoreHorizontal size={18} />}>
-          <MenuItem icon={<BookOpen size={16} />} onClick={onOpenContext}>Project context</MenuItem>
+          <MenuItem icon={<BookOpen size={16} />} onClick={onOpenContext}>Notes for your agent</MenuItem>
           {!STATIC && <MenuItem icon={<Blocks size={16} />} className="md:hidden" onClick={() => onNavigate('/components')}>Components</MenuItem>}
           <MenuItem icon={<Keyboard size={16} />} hint="?" onClick={onShowShortcuts}>Keyboard shortcuts</MenuItem>
           <MenuItem icon={isLight ? <Moon size={16} /> : <Sun size={16} />} onClick={() => updateSettings({ themeMode: isLight ? 'dark' : 'light' })}>

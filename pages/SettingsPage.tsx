@@ -1,17 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useSettings } from '../contexts/SettingsContext';
-import type { ThemeMode, UserSettings } from '../types';
+import type { ThemeMode } from '../types';
 import { Note } from '../components/ui/Note';
 import { Switch } from '../components/ui/Switch';
 import { getHarness, HARNESS_AVAILABLE, HarnessInfo, setHarnessSetting, setSketchSetting } from '../services/harnessService';
-
-/** The on/off settings: the keys of UserSettings whose value is a boolean. */
-type ToggleSetting = { [K in keyof UserSettings]: UserSettings[K] extends boolean ? K : never }[keyof UserSettings];
-
-const SETTING_CONFIG: { key: ToggleSetting; label: string; description: string }[] = [
-  { key: 'cssLogicalProperties', label: 'CSS logical properties', description: 'Use margin-inline-start and the like, for a layout that works right to left.' },
-  { key: 'rtlDirection', label: 'Right-to-left layout', description: 'Set the document direction to right-to-left, as in Arabic or Hebrew.' },
-];
 
 const SettingsPage: React.FC = () => {
   const { settings, updateSettings } = useSettings();
@@ -33,7 +25,8 @@ const SettingsPage: React.FC = () => {
   };
   const sketchesLocked = harness?.sketchesSource === 'env';
   const sketchesIdle = harness?.setting === 'off';
-  const themes: { value: ThemeMode; label: string }[] = [
+  const themes: { value: ThemeMode | null; label: string }[] = [
+    { value: null, label: 'Match this computer' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ];
@@ -47,21 +40,27 @@ const SettingsPage: React.FC = () => {
         <div className="box divide-y-[1.5px] divide-app-border px-5">
           <section className="py-5">
             <h2 className="text-xl font-bold">Appearance</h2>
-            <div role="group" aria-label="Theme" className="mt-3 flex gap-2">
+            <div role="group" aria-label="Theme" className="mt-3 flex flex-wrap gap-2">
               {themes.map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={settings.themeMode === value} onClick={() => updateSettings({ themeMode: value })} className="chip !min-h-9 !px-4">
+                <button key={label} type="button" aria-pressed={settings.themeMode === value} onClick={() => updateSettings({ themeMode: value })} className="chip !min-h-9 !px-4">
                   {label}
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-sm text-app-muted">Until you pick one, Klose follows this computer's setting. Sketches keep your project's own look.</p>
+            <p className="mt-2 text-sm text-app-muted">This is only how Klose looks. Your sketches keep your project's own colours.</p>
+            <Switch
+              checked={settings.rtlDirection}
+              onChange={(on) => updateSettings({ rtlDirection: on })}
+              label="Lay Klose out from right to left"
+              hint="As in Arabic or Hebrew. It turns Klose around, not your sketches."
+            />
           </section>
 
           {harness?.setting && (
             <section className="py-5">
               <h2 className="text-xl font-bold">Your real code</h2>
               <p className="mt-1 text-sm text-app-muted">
-                These belong to the repo, not this browser: they are saved in <code className="font-mono">.klose/settings.json</code>.
+                What cards on the canvas are drawn from. Saved with this repo, in <code className="font-mono">.klose/settings.json</code>, so it holds in every browser.
               </p>
               {harnessError && <Note className="mt-3">{harnessError}</Note>}
               <div className="mt-1 divide-y-[1.5px] divide-app-border">
@@ -69,13 +68,13 @@ const SettingsPage: React.FC = () => {
                   checked={harness.setting === 'auto'}
                   disabled={harnessLocked}
                   onChange={toggleHarness}
-                  label="Render built components from the real code"
+                  label="Show built components as they really are"
                   hint={
                     harnessLocked
                       ? 'Set by KLOSE_HARNESS on this machine.'
                       : harness.config
-                        ? `Through your dev server at ${harness.config.devServer}. Off shows each card's sketch instead.`
-                        : harness.error || 'Klose sets up a harness page in this repo (Expo, Next.js or Vite + React).'
+                        ? `They come from your own app, running at ${harness.config.devServer}. When off, each card shows the sketch it was built from.`
+                        : harness.error || 'They come from your own app. Klose adds a small page to this repo for that (Expo, Next.js, or Vite with React).'
                   }
                 />
                 {harness.sketches && (
@@ -88,9 +87,9 @@ const SettingsPage: React.FC = () => {
                       sketchesLocked
                         ? 'Set by KLOSE_SKETCHES on this machine.'
                         : sketchesIdle
-                          ? 'Needs the setting above: sketches are drawn in the sandbox while it is off.'
-                          : `Klose writes each sketch into ${harness.config?.sketchDir || 'klose.sketches'}/ so your bundler draws it with real imports. Off keeps sketches in the sandbox and removes those files.${
-                              waiting ? ` ${waiting} sketch${waiting === 1 ? '' : 'es'} from elsewhere ${waiting === 1 ? 'is' : 'are'} waiting to be accepted on the canvas.` : ''
+                          ? 'Turn on the setting above first.'
+                          : `Sketches can use the components in this repo. Klose keeps a copy of each in ${harness.config?.sketchDir || 'klose.sketches'}/, where your app can run it. When off, sketches are drawn on their own and those copies are removed.${
+                              waiting ? ` ${waiting} sketch${waiting === 1 ? '' : 'es'} from elsewhere ${waiting === 1 ? 'is' : 'are'} waiting for you to press “Run in my app” on the canvas.` : ''
                             }`
                     }
                   />
@@ -98,15 +97,6 @@ const SettingsPage: React.FC = () => {
               </div>
             </section>
           )}
-
-          <section className="py-5">
-            <h2 className="text-xl font-bold">Languages</h2>
-            <div className="mt-1 divide-y-[1.5px] divide-app-border">
-              {SETTING_CONFIG.map(({ key, label, description }) => (
-                <Switch key={key} checked={settings[key]} onChange={(on) => updateSettings({ [key]: on })} label={label} hint={description} />
-              ))}
-            </div>
-          </section>
         </div>
       </div>
     </main>

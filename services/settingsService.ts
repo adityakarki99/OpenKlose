@@ -2,21 +2,18 @@ import type { UserSettings } from '../types';
 
 const STORAGE_KEY = 'klosa_settings';
 
-/** Until the person picks a theme here, Klose follows the one their system uses. */
-const systemTheme = (): UserSettings['themeMode'] => (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-
-export const DEFAULT_SETTINGS: UserSettings = {
-  themeMode: systemTheme(),
-  cssLogicalProperties: false,
+const DEFAULT_SETTINGS: UserSettings = {
+  themeMode: null,
   rtlDirection: false,
 };
 
 export function getSettings(): UserSettings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<UserSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') as Partial<UserSettings>;
+    return {
+      themeMode: saved.themeMode === 'light' || saved.themeMode === 'dark' ? saved.themeMode : null,
+      rtlDirection: saved.rtlDirection === true,
+    };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

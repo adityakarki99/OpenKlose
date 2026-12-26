@@ -291,8 +291,10 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject }) => {
     const handleRenameSubmit = async () => {
         if (!renamingId) return;
 
+        // An empty name would leave a row with nothing to press: it keeps the one it had.
+        const name = renameValue.trim();
         const originalProject = projects.find(p => p.id === renamingId);
-        if (originalProject && originalProject.name === renameValue) {
+        if (!name || originalProject?.name === name) {
             setRenamingId(null);
             return;
         }
@@ -300,10 +302,10 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject }) => {
         try {
             // Optimistic update
             setProjects(prev => prev.map(p =>
-                p.id === renamingId ? { ...p, name: renameValue } : p
+                p.id === renamingId ? { ...p, name } : p
             ));
 
-            await saveProject(renamingId, { name: renameValue });
+            await saveProject(renamingId, { name });
             setRenamingId(null);
         } catch (err) {
             console.error('Failed to rename file:', err);
@@ -402,9 +404,9 @@ const ProjectBrowser: React.FC<ProjectBrowserProps> = ({ onOpenProject }) => {
                             </ul>
                         </div>
                         <p className="mt-4 max-w-[75ch] text-sm leading-relaxed text-app-secondary">
-                            Exporting writes <code className="font-mono">README.md</code> (notes, status, feedback) and one{' '}
-                            <code className="font-mono">.tsx</code> per sketch into the file's folder. The canvas itself stays in{' '}
-                            <code className="font-mono">.klose/projects/</code>.
+                            Your files save themselves, in <code className="font-mono">.klose/projects/</code>. Export is for a copy people can read
+                            in the repo: a <code className="font-mono">README.md</code> with your notes and comments, and one{' '}
+                            <code className="font-mono">.tsx</code> per sketch.
                         </p>
                     </>
                 )}

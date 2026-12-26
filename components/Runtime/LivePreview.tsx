@@ -391,7 +391,7 @@ const LivePreview = forwardRef<LiveHandle, LivePreviewProps>(function LivePrevie
         {app?.phase === 'failed' && app.log?.length ? (
           <pre className="my-1.5 max-h-40 max-w-full overflow-auto whitespace-pre-wrap rounded-lg bg-app-surface-soft px-3 py-2 text-left font-mono text-xs text-app-primary">{app.log.slice(-10).join('\n')}</pre>
         ) : start ? (
-          <p className="mb-2 max-w-sm leading-snug">Klose can start it here, with stand-ins for its data and services.</p>
+          <p className="mb-2 max-w-sm leading-snug">Klose can start it here with made-up data, so nothing real is changed.</p>
         ) : (
           <p className="max-w-full break-all font-mono text-xs">{url}</p>
         )}

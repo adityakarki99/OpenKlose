@@ -9,10 +9,10 @@ type Result = {
 };
 
 const groups = [
-  ['reused', 'Reused from this repo'],
-  ['review', 'Possible alternatives in this repo'],
-  ['local', 'Defined in the sketch'],
-  ['unverified', 'Not verified against the repo'],
+  ['reused', 'Already reused from the repo'],
+  ['review', 'The repo may already have'],
+  ['local', 'Made just for this sketch'],
+  ['unverified', "Couldn't be checked"],
 ] as const;
 
 export default function ComponentReusePanel({ code, onClose }: { code: string; onClose: () => void }) {
@@ -32,16 +32,16 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
   return (
     <div role="dialog" aria-label="Component reuse" className="flex max-h-[55vh] w-[min(23rem,80vw)] flex-col gap-2 overflow-auto p-3 text-sm leading-snug text-app-muted">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[15px] font-bold text-app-primary">Component reuse</h3>
+        <h3 className="text-[15px] font-bold text-app-primary">Components to reuse</h3>
         <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-app-secondary hover:bg-app-surface-soft hover:text-app-primary" aria-label="Close component reuse">
           <X size={14} />
         </button>
       </div>
-      <p>Checks JSX in the saved sketch. Suggestions are based on names, not appearance.</p>
+      <p>What this sketch draws that the repo may already have. Matched by name, not by looks.</p>
       {!result && !error && <p role="status" className="flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Checking…</p>}
       {error && <p role="alert" className="flex items-start gap-2 font-medium text-app-primary"><AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" /> {error}</p>}
       {result?.truncated && <p>The repo index is incomplete, so some components may be missing.</p>}
-      {result?.rows.length === 0 && <p>No component uses or reuse suggestions found.</p>}
+      {result?.rows.length === 0 && <p>Nothing here matches a component in this repo.</p>}
       {result && groups.map(([kind, label]) => {
         const rows = result.rows.filter((row) => row.kind === kind);
         if (!rows.length) return null;
@@ -67,7 +67,7 @@ export default function ComponentReusePanel({ code, onClose }: { code: string; o
           </section>
         );
       })}
-      {result && <p>Direct imports only. Aliases, re-exports and indirect uses may be unverified.</p>}
+      {result && <p>Only direct imports can be checked, so a component that comes through another file may be missed.</p>}
     </div>
   );
 }

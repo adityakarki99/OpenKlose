@@ -31,7 +31,7 @@ interface ActionBarProps {
   copied: boolean;
 }
 
-const Divider = () => <span className="mx-1 h-7 w-[1.5px] flex-shrink-0 bg-app-border" aria-hidden="true" />;
+const Divider = () => <span className="mx-1 h-7 w-[1.5px] @max-[340px]:mx-0 flex-shrink-0 bg-app-border" aria-hidden="true" />;
 /** Words that make way for the icon on a narrow window. */
 const Word: React.FC<{ children: React.ReactNode }> = ({ children }) => <span className="@max-[1090px]:hidden">{children}</span>;
 
@@ -85,14 +85,16 @@ export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, 
     </button>
     <button
       type="button"
-      className="btn-primary ml-1"
+      className="btn-primary ml-1 @max-[460px]:px-2.5"
       onClick={onCopy}
       disabled={sendable === 0}
       title={fresh ? 'Copy what the agent has not been given yet, ready to paste into it' : sendable ? 'The agent has these already; copy them once more' : 'Comments you add are copied for the agent here'}
     >
       {copied ? <Check size={16} /> : <Copy size={16} />}
       <span aria-live="polite">
-        {copied ? 'Copied' : sendable === 0 ? 'Copy' : fresh ? `Copy ${fresh} new` : `Copy ${sendable} again`}
+        {/* On a phone the icon says copy, and the words left are what there is to copy. */}
+        <span className="@max-[460px]:sr-only">{copied ? 'Copied' : 'Copy'}</span>
+        {!copied && sendable > 0 && <span className="@max-[370px]:sr-only">{fresh ? ` ${fresh} new` : ` ${sendable} again`}</span>}
         <span className={copied ? 'hidden' : '@max-[520px]:sr-only'}> for agent</span>
       </span>
     </button>

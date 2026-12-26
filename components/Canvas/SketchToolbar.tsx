@@ -72,7 +72,7 @@ const SketchDetails: React.FC<{
   const label = 'text-[13px] font-semibold text-app-primary';
 
   return (
-    <div className="flex w-80 flex-col gap-3 p-3">
+    <div className="flex w-80 max-w-full flex-col gap-3 p-3">
       <label className="flex flex-col gap-1.5">
         <span className={label}>Name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => onUpdate(node.id, { name })} placeholder="Untitled sketch" className={field} />
@@ -162,7 +162,7 @@ const SketchLintPanel: React.FC<{ node: ComponentNode; jevAvailable: boolean; on
 
   const tokenLine = result ? Object.entries(result.tokens).map(([k, n]) => `${n} ${k}`).join(', ') : '';
   return (
-    <div role="dialog" aria-label="Token check" className="flex w-96 flex-col gap-2 p-3">
+    <div role="dialog" aria-label="Token check" className="flex w-96 max-w-full flex-col gap-2 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[15px] font-bold text-app-primary">Tokens in the preview</span>
         <button type="button" onClick={onClose} className="grid h-6 w-6 place-items-center rounded text-app-muted hover:bg-app-surface-soft hover:text-app-primary" aria-label="Close token check">
@@ -217,6 +217,9 @@ const PresetShape: React.FC<{ width: number; height: number }> = ({ width, heigh
     </svg>
   );
 };
+
+/** How tall that panel is on screen, for whether it has room beside a small sketch. */
+export const SIZE_PANEL_HEIGHT = 276;
 
 /**
  * The selected sketch's frame size, as its own small panel floating outside
@@ -378,6 +381,9 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
   };
   useEffect(() => setOpen(null), [node.id]);
 
+  // A popover opens over its own sketch, and the other way only when that would run off the side.
+  const popover = (width: number) =>
+    `box absolute top-full mt-1.5 max-w-[calc(100vw-48px)] ${room !== undefined && room < width && room < window.innerWidth - 48 ? 'right-0' : 'left-0'}`;
   const iconBtn = 'btn-icon !min-h-8 !w-8';
   const menuItem = 'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-app-primary hover:bg-app-surface-soft disabled:opacity-40';
 
@@ -423,7 +429,7 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         </button>
 
         {open === 'menu' && (
-          <div ref={popoverRef} role="menu" aria-label="More actions" onKeyDown={onMenuKey} className="absolute right-0 top-full mt-1.5 flex w-56 flex-col box p-1">
+          <div ref={popoverRef} role="menu" aria-label="More actions" onKeyDown={onMenuKey} className={`${popover(224)} flex w-56 flex-col p-1`}>
             <button type="button" role="menuitem" className={menuItem} onClick={() => setOpen('details')}>
               <span className="flex items-center gap-2"><FileText size={14} /> Details…</span>
             </button>
@@ -469,19 +475,19 @@ export const SketchToolbar: React.FC<SketchToolbarProps> = ({
         )}
 
         {open === 'details' && (
-          <div ref={popoverRef} role="dialog" aria-label="Sketch details" className="absolute right-0 top-full mt-1.5 whitespace-normal box">
+          <div ref={popoverRef} role="dialog" aria-label="Sketch details" className={`${popover(320)} whitespace-normal`}>
             <SketchDetails key={node.id} node={node} onUpdate={onUpdate} />
           </div>
         )}
         {open === 'reuse' && canCheckReuse && (
-          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal box">
+          <div ref={popoverRef} className={`${popover(384)} whitespace-normal`}>
             <Suspense fallback={<p role="status" className="p-3 text-xs text-app-muted">Loading check…</p>}>
               <ComponentReusePanel code={node.code!} onClose={() => setOpen(null)} />
             </Suspense>
           </div>
         )}
         {open === 'lint' && onLint && (
-          <div ref={popoverRef} className="absolute right-0 top-full mt-1.5 whitespace-normal box">
+          <div ref={popoverRef} className={`${popover(384)} whitespace-normal`}>
             <SketchLintPanel node={node} jevAvailable={jevAvailable} onLint={onLint} onClose={() => setOpen(null)} />
           </div>
         )}

@@ -35,8 +35,8 @@ import { FileBar, FILE_BAR_HEIGHT } from '../components/Canvas/FileBar';
 import { CommentList, LIST_WIDTH } from '../components/Sidebar/CommentList';
 import { ProjectContextPanel } from '../components/Sidebar/ProjectContextPanel';
 import { Check, Copy, Loader2, X } from 'lucide-react';
-import { clamp, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
-import { boundsOf, CANVAS_MARGIN, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
+import { clamp, freePlace, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
+import { boundsOf, CANVAS_MARGIN, READABLE_ZOOM, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
@@ -70,6 +70,9 @@ const FRAME_LIMITS = {
   minWidth: MIN_NODE_WIDTH,
   minHeight: MIN_NODE_HEIGHT,
   grid: GRID_SIZE,
+  // Into the room around the canvas: it is on screen, so a card must be able to go there. At every zoom this is less than that room.
+  minX: -600,
+  minY: -400,
 };
 
 /** A page card's frame: a laptop's window, under the card's own header. */
@@ -347,10 +350,7 @@ const CanvasPage: React.FC = () => {
       const centerX = Math.max(0, (scrollLeft + free.x + free.width / 2) / zoom - width / 2);
       const centerY = Math.max(0, (scrollTop + free.y + free.height / 2) / zoom - height / 2);
 
-      const isOccupied = nodes.some((n) => Math.abs(n.x - centerX) < 20 && Math.abs(n.y - centerY) < 20);
-
-      if (isOccupied) return { x: centerX + 40, y: centerY + 40 };
-      return { x: centerX, y: centerY };
+      return freePlace({ x: centerX, y: centerY, width, height }, nodes, { gap: GRID_SIZE * 2, grid: GRID_SIZE });
     }
     return { x: 100, y: 100 };
   };
@@ -371,7 +371,19 @@ const CanvasPage: React.FC = () => {
     };
     setNodes((prev) => [...prev, node]);
     setSelectedNodeId(node.id);
+    describeRef.current = node.id;
   };
+  // A new sketch is there to be described: once it is on the canvas it is brought where it can be read, with its field ready.
+  const describeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = describeRef.current;
+    const node = id && nodes.find((n) => n.id === id);
+    if (!node) return;
+    describeRef.current = null;
+    if (!isInView(node)) goToNode(node);
+    canvasRef.current?.querySelector<HTMLElement>(`[data-node-id="${node.id}"] textarea`)?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes]);
 
   /** A real page of the app as a card, wide enough to be used. */
   const handleOpenPage = ({ route, file, url }: { route: string; file: string; url: string }) => {
@@ -847,17 +859,32 @@ const CanvasPage: React.FC = () => {
     const node = nodesRef.current.find((n) => n.id === id);
     if (node && canvasRef.current) {
       setSelectedNodeId(id);
-      const free = freeArea(viewportSize(), insets);
-      applyView(
-        {
-          zoom: zoomRef.current,
-          scrollLeft: (node.x + node.width / 2) * zoomRef.current - free.x - free.width / 2,
-          scrollTop: (node.y + node.height / 2) * zoomRef.current - free.y - free.height / 2,
-        },
-        true
-      );
+      goToNode(node);
       resettle();
     }
+  };
+
+  /** Centres a sketch: at the zoom there is, or closer when that shows only a thumbnail. */
+  const goToNode = (node: ComponentNode) => {
+    if (zoomRef.current < READABLE_ZOOM) return applyView(fitView(node, viewportSize(), { padding: 24, insets, margin: CANVAS_MARGIN }), true);
+    const free = freeArea(viewportSize(), insets);
+    applyView(
+      {
+        zoom: zoomRef.current,
+        scrollLeft: (node.x + node.width / 2) * zoomRef.current - free.x - free.width / 2,
+        scrollTop: (node.y + node.height / 2) * zoomRef.current - free.y - free.height / 2,
+      },
+      true
+    );
+  };
+
+  /** Whether all of a sketch can be seen, and read. */
+  const isInView = (node: ComponentNode) => {
+    const view = currentView();
+    const free = freeArea(viewportSize(), insets);
+    const left = node.x * view.zoom - view.scrollLeft;
+    const top = node.y * view.zoom - view.scrollTop;
+    return view.zoom >= READABLE_ZOOM && left >= free.x && top >= free.y && left + node.width * view.zoom <= free.x + free.width && top + node.height * view.zoom <= free.y + free.height;
   };
 
   // A slip is placed where the view has room, so it is placed again once a
@@ -1396,8 +1423,8 @@ const CanvasPage: React.FC = () => {
         >
           <div
             style={{
-              width: canvas.canvasWidth * zoom + CANVAS_MARGIN.left,
-              height: canvas.canvasHeight * zoom + CANVAS_MARGIN.top,
+              width: canvas.canvasWidth * zoom + CANVAS_MARGIN.left * 2,
+              height: canvas.canvasHeight * zoom + CANVAS_MARGIN.top * 2,
               paddingLeft: CANVAS_MARGIN.left,
               paddingTop: CANVAS_MARGIN.top,
             }}
@@ -1500,6 +1527,7 @@ const CanvasPage: React.FC = () => {
                   onUpdate={handleUpdateNode}
                   toolbarRoom={selectedNodeId === node.id ? (viewRect.x + viewRect.width - node.x) * zoom - listClearance - 8 : undefined}
                   onKeyboardSelect={setSelectedNodeId}
+                  onZoomTo={fitNode}
                   onStyleCode={handleStyleCode}
                   onResize={handleResizeNode}
                   onPinClick={handlePinClick}
@@ -1550,7 +1578,8 @@ const CanvasPage: React.FC = () => {
         <div className="@container pointer-events-none absolute bottom-4 left-4 z-20" style={{ right: `min(${listClearance + 16}px, 100vw - 32px)` }}>
           <div className="absolute bottom-0 left-0 flex flex-col items-start gap-2 @max-[860px]:bottom-16">
             <div className="pointer-events-auto @max-[860px]:hidden">
-              <Minimap nodes={nodes} selectedNodeId={selectedNodeId} view={viewRect} onNavigate={navigateTo} />
+              {/* It steps back for a comment or style box, which may need its corner. */}
+              {!composingId && !activeComment && !(tool === 'style' && selectedNodeId) && <Minimap nodes={nodes} selectedNodeId={selectedNodeId} view={viewRect} onNavigate={navigateTo} />}
             </div>
             <ZoomControl
               className="pointer-events-auto"

@@ -32,6 +32,11 @@ const StylePanel = lazy(() => import('./StylePanel'));
 /** What the preview reports a picked element's place under. Another pick is another id, so an old place is never taken for the new one. */
 const pickId = (use: 'comment' | 'style', element: SelectedElementInfo) => `${use}:${element.locator || element.path}`;
 
+export type RefPlace = Rect & { name: string };
+
+/** Room for a named element's name, on screen. */
+const NAME_HEIGHT = 22;
+const CONSIDERED = 'considered';
 const refId = (ref: ElementRef) => `ref:${ref.name}:${ref.element.locator || ref.element.path}`;
 
 /** Whether an element can be restyled by hand: a built card shows its real file and a live card its page, neither drawn from this sketch's code. */
@@ -83,6 +88,10 @@ interface SketchNodeProps {
   onDraftChange: (id: string, draft: Draft) => void;
   /** Elements of this sketch that the comment being written or read names. */
   refs: ElementRef[];
+  /** Says where those are, in canvas units from the frame's top left. */
+  onRefPlaces: (nodeId: string, places: RefPlace[]) => void;
+  /** An element of this sketch that is being considered, in the version it is in. */
+  considered: { element: SelectedElementInfo; variant?: string } | null;
   pointing: Pointing;
   /** An element was clicked to be named in the comment: it, then what is around it. */
   onPointAt: (nodeId: string, around: SelectedElementInfo[], variantId: string | null) => void;
@@ -185,6 +194,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   draft,
   onDraftChange,
   refs,
+  onRefPlaces,
+  considered,
   pointing,
   onPointAt,
   nameOf,
@@ -390,6 +401,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
 
   const shownRefs = useMemo(() => refs.filter((ref) => versionOf(node, ref) === variantId), [refs, node, variantId]);
 
+  const consideredHere = considered && versionOf(node, considered) === variantId ? considered.element : null;
+
   // Asks the sandbox where the commented, picked and named elements are.
   const pinTargets = useMemo(() => {
     const targets = shown
@@ -398,8 +411,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     if (draftElement) targets.push({ id: pickId('comment', draftElement), element: draftElement });
     if (styledElement) targets.push({ id: pickId('style', styledElement), element: styledElement });
     for (const ref of shownRefs) targets.push({ id: refId(ref), element: ref.element });
+    if (consideredHere) targets.push({ id: `${CONSIDERED}:${consideredHere.locator || consideredHere.path}`, element: consideredHere });
     return targets;
-  }, [shown, draftElement, styledElement, shownRefs]);
+  }, [shown, draftElement, styledElement, shownRefs, consideredHere]);
 
   // When a bridged page has loaded, keep the fallback image current so the card
   // still shows something real once the dev server is stopped. Once per load,
@@ -484,6 +498,18 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
   };
   const pointed = visible(slipPosition);
+  const refRects = showPins ? shownRefs.flatMap((ref) => {
+    const at = visible(pinPositions.find((p) => p.id === refId(ref)));
+    return at ? [{ ref, at }] : [];
+  }) : [];
+  const consideredAt = consideredHere && visible(pinPositions.find((p) => p.id === `${CONSIDERED}:${consideredHere.locator || consideredHere.path}`));
+  // With the name above it.
+  const refPlaces = refRects.map(({ ref, at }) => ({ name: ref.name, ...at, y: at.y + headerHeight - NAME_HEIGHT / zoom, height: at.height + NAME_HEIGHT / zoom }));
+  const refPlacesKey = JSON.stringify(refPlaces);
+  useEffect(() => {
+    onRefPlaces(node.id, refPlaces);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refPlacesKey]);
   // Comments whose element isn't there any more, or can't be seen now, still need a place.
   const onEdge = shown.filter((c) => !c.element || !showPins || pinPositions.some((p) => p.id === c.id && !p.found));
   const edgePlaces = onEdge.map((_, i) => edgePin(i, node.width * zoom));
@@ -607,6 +633,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               element={draftElement}
               around={draftElement && lastTargets.current.some((t) => sameElement(t, draftElement)) ? lastTargets.current : []}
               onStep={(index) => onPick(node.id, toElement(lastTargets.current[index]))}
+              onConsider={(element) => pointing.onPreview(element && { element, variant: variantId ?? undefined })}
               canPoint={canPick}
               pointHint={recorded && !frameUrl ? RECORDED_HINT : frameUrl && !bridged && !stageUrl ? (stage.available ? STAGE_HINT : BRIDGE_HINT) : undefined}
               draft={draft}
@@ -884,11 +911,17 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               style={{ left: pointed.x, top: pointed.y, width: pointed.width, height: pointed.height, outlineWidth: 2.5 / zoom }}
             />
           )}
-          {shownRefs.map((ref) => {
-            const at = visible(pinPositions.find((p) => p.id === refId(ref)));
-            if (!at) return null;
+          {consideredAt && (
+            <div
+              aria-hidden="true"
+              data-testid="considered"
+              className="absolute rounded-[3px] bg-app-point/10 outline-solid outline-app-point-line"
+              style={{ left: consideredAt.x, top: consideredAt.y, width: consideredAt.width, height: consideredAt.height, outlineWidth: 1.5 / zoom }}
+            />
+          )}
+          {refRects.map(({ ref, at }) => {
             // Above the element, or just inside it where the preview ends.
-            const above = at.y * zoom >= 22;
+            const above = at.y * zoom >= NAME_HEIGHT;
             return (
               <div
                 key={ref.name}
@@ -897,7 +930,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
                 className="absolute rounded-[3px] outline-dashed outline-app-point-line"
                 style={{ left: at.x, top: at.y, width: at.width, height: at.height, outlineWidth: 2 / zoom }}
               >
-                <span className="point-tag absolute left-0 whitespace-nowrap !py-0.5" style={{ [above ? 'bottom' : 'top']: above ? '100%' : 0, transform: `scale(${1 / zoom})`, transformOrigin: above ? '0 100%' : '0 0' }}>
+                <span className="point-tag absolute left-0 whitespace-nowrap border-[1.5px] border-dashed border-app-point-line !bg-app-surface-elevated !py-0 !text-app-primary" style={{ [above ? 'bottom' : 'top']: above ? '100%' : 0, transform: `scale(${1 / zoom})`, transformOrigin: above ? '0 100%' : '0 0' }}>
                   @{ref.name}
                 </span>
               </div>

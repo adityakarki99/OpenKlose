@@ -35,7 +35,7 @@ export const CommentMeta: React.FC<{ comment: Comment }> = ({ comment }) => {
 };
 
 /** Who is speaking, where the agent is one of the voices. */
-const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; refs?: ElementRef[]; children: string; named: boolean }> = ({ by, at, refs, children, named }) => (
+const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; refs?: ElementRef[]; onShow: (ref: ElementRef) => void; children: string; named: boolean }> = ({ by, at, refs, onShow, children, named }) => (
   <div className="flex flex-col gap-0.5">
     {named && (
       <span className="text-[13px] font-bold text-app-primary">
@@ -43,7 +43,7 @@ const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; refs?: ElementRef[]; 
         {at !== undefined && <span className="ml-1.5 font-normal text-app-muted">{timeAgo(at)}</span>}
       </span>
     )}
-    <p className="whitespace-pre-wrap break-words text-[15px] leading-snug text-app-primary"><RefText text={children} refs={refs} pointed /></p>
+    <p className="whitespace-pre-wrap break-words text-[15px] leading-snug text-app-primary"><RefText text={children} refs={refs} onShow={onShow} /></p>
   </div>
 );
 
@@ -98,6 +98,8 @@ interface ComposeProps {
   around: SelectedElementInfo[];
   /** Means one of those instead. */
   onStep: (index: number) => void;
+  /** One of those is under the pointer. */
+  onConsider: (element: SelectedElementInfo | null) => void;
   /** Whether an element of this sketch can be clicked, and if not, what would make that work. */
   canPoint: boolean;
   pointHint?: string;
@@ -113,7 +115,7 @@ interface ComposeProps {
 }
 
 /** Writing a comment. Opens on what was clicked; another click moves it to another element. */
-export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, around, onStep, canPoint, pointHint, draft, onDraftChange, pointing, nameOf, onAdd, onDetach, onClose, onStyle }) => {
+export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, around, onStep, onConsider, canPoint, pointHint, draft, onDraftChange, pointing, nameOf, onAdd, onDetach, onClose, onStyle }) => {
   const box = useRef<HTMLTextAreaElement>(null);
   // The click left the keyboard in the preview's frame; the comment is typed here.
   useEffect(() => {
@@ -149,9 +151,6 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, a
         )}
         <CloseButton label="Close comment" onClick={onClose} />
       </div>
-      {element && around.length > 1 && (
-        <Crumbs label="Element" around={around} index={around.findIndex((a) => sameElement(a, element))} onIndexChange={onStep} className="-mx-1 -mt-1" />
-      )}
       <RefField
         id="feedback-composer"
         ref={box}
@@ -164,14 +163,28 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, a
         pointing={pointing}
         sketchName={nameOf}
         offer
+        about={
+          element ? (
+            around.length > 1 && (
+              <Crumbs
+                label="Element"
+                around={around}
+                index={around.findIndex((a) => sameElement(a, element))}
+                onIndexChange={onStep}
+                onPreview={onConsider}
+                look="plain"
+                className="-mx-1"
+              />
+            )
+          ) : (canPoint || pointHint) && (
+            <p className="min-h-6 content-center text-[13px] leading-snug text-app-muted" data-testid={canPoint ? undefined : 'pick-unavailable'}>
+              {canPoint ? 'Click an element in the sketch to comment on just that.' : pointHint}
+            </p>
+          )
+        }
         placeholder={element ? 'What should change about it?' : 'What should change about this sketch?'}
         className="field h-20 resize-none text-[15px]"
       />
-      {!element && (canPoint || pointHint) && (
-        <p className="text-[13px] leading-snug text-app-muted" data-testid={canPoint ? undefined : 'pick-unavailable'}>
-          {canPoint ? 'Click an element in the sketch to comment on just that.' : pointHint}
-        </p>
-      )}
       <div className="flex gap-2">
         <button type="button" onClick={submit} disabled={!draft.text.trim()} className="btn-primary flex-1" title="Add comment (Enter)">
           Add comment
@@ -225,9 +238,9 @@ export const CommentThread: React.FC<{
         )}
         <CloseButton label="Close comment" onClick={onClose} />
       </div>
-      <div ref={talk} className="flex max-h-72 min-h-0 flex-col gap-2.5 overflow-y-auto pt-0.5">
-        <Said by={comment.by} at={comment.createdAt} refs={refs} named={named}>{comment.text}</Said>
-        {replies.map((reply) => <Said key={reply.id} by={reply.by} at={reply.createdAt} refs={refs} named>{reply.text}</Said>)}
+      <div ref={talk} className="flex max-h-72 min-h-0 flex-col gap-2.5 overflow-y-auto -mx-1 px-1 py-0.5">
+        <Said by={comment.by} at={comment.createdAt} refs={refs} onShow={pointing.onShow} named={named}>{comment.text}</Said>
+        {replies.map((reply) => <Said key={reply.id} by={reply.by} at={reply.createdAt} refs={refs} onShow={pointing.onShow} named>{reply.text}</Said>)}
       </div>
       <CommentMeta comment={comment} />
       <div className="flex flex-shrink-0 flex-col gap-2 border-t-[1.5px] border-app-border pt-2.5">

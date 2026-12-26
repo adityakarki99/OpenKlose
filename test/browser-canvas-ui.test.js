@@ -199,22 +199,36 @@ test('a comment names other elements, in this sketch and another, and they are r
   const heading = (p) => p.getByRole('heading', { name: 'Card' });
   await ready();
   await page.keyboard.type('Move this into @');
-  await page.getByText('Click the element you mean, in any sketch').waitFor();
+  await page.getByText('Click the element you mean').waitFor();
   await point(0, page.getByRole('img', { name: '@h1 in the comment' }), heading);
   await ready();
   // The comment is still about the button, and the words go on where they were.
   assert.match(await page.getByRole('dialog', { name: 'New comment' }).innerText(), /<button> "Go"/);
   assert.equal(await box.inputValue(), 'Move this into @h1 ');
   // The box around the heading is what was meant: it can't be clicked itself.
-  await page.getByRole('navigation', { name: 'What @h1 is' }).getByRole('button', { name: 'div' }).click();
+  const path = page.getByRole('navigation', { name: 'What @h1 is' });
+  await path.getByRole('button', { name: 'div' }).hover();
+  await page.getByTestId('considered').waitFor({ state: 'attached' });
+  await path.getByRole('button', { name: 'div' }).click();
+  await page.getByTestId('considered').waitFor({ state: 'detached' });
   await page.getByRole('img', { name: '@div in the comment' }).waitFor();
   assert.equal(await box.inputValue(), 'Move this into @div ');
+  // It is marked in the field, right behind its word, and the line is still about it.
+  assert.equal(await page.getByTestId('name-mark').innerText(), '@div');
+  await page.getByRole('navigation', { name: 'What @div is' }).waitFor();
   await box.press('End');
   await page.keyboard.type('like ');
+  // Off the name, the line is about the comment's own element again.
+  await page.getByRole('navigation', { name: 'Element', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Point at another element' }).click();
   await point(1, page.locator(`[data-node-id="${nodes[1].id}"]`).getByRole('img', { name: '@h1 in the comment' }), heading);
   await ready();
   await page.getByText('in Middle').waitFor();
+  const named = page.getByRole('img', { name: /^@\w+ in the comment$/ });
+  await eventually(async () => {
+    const slip = await page.getByRole('dialog', { name: 'New comment' }).boundingBox();
+    return (await Promise.all((await named.all()).map((el) => el.boundingBox()))).every((r) => !overlap(r, slip));
+  }, 'the box to keep clear of what the comment names');
   assert.match(await page.locator(`[data-node-id="${nodes[0].id}"]`).getAttribute('aria-label'), /selected/, 'the comment stays where it is');
   await page.keyboard.press('Enter');
   await box.waitFor({ state: 'detached' });
@@ -228,6 +242,14 @@ test('a comment names other elements, in this sketch and another, and they are r
   // Reading it points at them again; the answer can name one too.
   await page.getByRole('button', { name: /^Comment 1: Move/ }).click();
   await page.getByRole('img', { name: '@div in the comment', includeHidden: true }).waitFor();
+  // A name leads to its element, wherever the canvas is.
+  const other = page.locator(`[data-node-id="${nodes[1].id}"]`).getByRole('img', { name: '@h1 in the comment' });
+  const x = async () => (await other.boundingBox()).x;
+  const centred = await x();
+  await other.evaluate((el) => el.closest('.overflow-auto').scrollBy(120, 0));
+  await eventually(async () => (await x()) < centred - 100, 'the canvas to be elsewhere');
+  await page.getByRole('button', { name: 'Show @h1 on the canvas' }).click();
+  await eventually(async () => Math.abs((await x()) - centred) < 2, 'the canvas to go to it');
   const reply = page.getByRole('textbox', { name: 'Reply to comment 1' });
   await reply.focus();
   await page.keyboard.type('Or @');

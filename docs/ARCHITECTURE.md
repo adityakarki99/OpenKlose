@@ -329,7 +329,8 @@ to every elevated surface on the canvas (the panels, the sketch frames, the bars
   reference counts while its name is in the text. "@" in `RefField` (`ElementRefs.tsx`) sets `pointing` in
   `CanvasPage`, which makes every preview accept one click for the text. While a comment is open, what it names is
   sent with `locate` like a pin's element and outlined with dashes. `Crumbs`, shared with Style, steps from the clicked element to what
-  is around it. `buildFeedbackText` prints a `↳ @div is:` line for each, and `klose feedback` returns `refs`.
+  is around it. The field is a textarea over a hidden copy of its text that carries the marks. Each `SketchNode`
+  reports where its named elements are (`onRefPlaces`), and `placeSlip` hides as little of them as it can. `buildFeedbackText` prints a `↳ @div is:` line for each, and `klose feedback` returns `refs`.
 - **Comment and Style are tools, one at a time** (`tool` in `CanvasPage.tsx`; C and S, or the bar).
   While one is on, every sketch it can work on accepts a pick, and a click inside a preview reports the
   element. Comment opens the composer on it; Style opens the panel. The draft belongs to the sketch, so

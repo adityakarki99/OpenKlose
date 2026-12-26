@@ -16,10 +16,10 @@ import {
   MIN_NODE_HEIGHT,
   DEFAULT_PROJECT_CONTEXT,
 } from '../constants';
-import SketchNode, { canStyleSketch, drawnNode, recordingWorld, versionOf } from '../components/Canvas/SketchNode';
+import SketchNode, { RefPlace, canStyleSketch, drawnNode, recordingWorld, versionOf } from '../components/Canvas/SketchNode';
 import { ActionBar, Tool } from '../components/Canvas/ActionBar';
 import type { SlipView } from '../components/Canvas/Slip';
-import { Draft, NO_DRAFT } from '../components/Canvas/ElementRefs';
+import { Draft, NO_DRAFT, Place } from '../components/Canvas/ElementRefs';
 import ZoomControl from '../components/Canvas/ZoomControl';
 import { Minimap } from '../components/Canvas/Minimap';
 import { Toast, ToastMessage } from '../components/Canvas/Toast';
@@ -166,6 +166,12 @@ const CanvasPage: React.FC = () => {
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
   // Naming another element in a comment or a reply: where in it the next click goes.
   const [pointing, setPointing] = useState<{ at: number; typed: boolean } | null>(null);
+  // An element of a path under the pointer, and where the elements the open comment names are.
+  const [considered, setConsidered] = useState<Place | null>(null);
+  const [refPlaces, setRefPlaces] = useState<Record<string, RefPlace[]>>({});
+  const handleRefPlaces = useCallback((nodeId: string, places: RefPlace[]) => {
+    setRefPlaces((prev) => (places.length || prev[nodeId]?.length ? { ...prev, [nodeId]: places } : prev));
+  }, []);
   const [caret, setCaret] = useState<{ at: number } | null>(null);
   // Which version of its design each card shows. Only looking: nothing is saved until one is kept.
   const [views, setViews] = useState<Record<string, string | null>>({});
@@ -551,6 +557,17 @@ const CanvasPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [writing?.draft, writing?.nodeId, readComment, openDraft]);
 
+  /** Brings an element the open comment names into view, in the version it is in. */
+  const handleShowRef = (ref: ElementRef) => {
+    const node = nodes.find((n) => n.id === (ref.nodeId ?? writing?.nodeId));
+    if (!node) return showToast({ message: 'The sketch it was in is gone.' });
+    const variant = versionOf(node, ref);
+    const there = (views[node.id] ?? null) === variant && refPlaces[node.id]?.find((p) => p.name === ref.name);
+    setViews((prev) => ({ ...prev, [node.id]: variant }));
+    const rect = there ? { ...there, x: node.x + there.x, y: node.y + there.y } : node;
+    applyView(fitView(rect, viewportSize(), { padding: 24, maxZoom: zoomRef.current, insets, margin: CANVAS_MARGIN }), true);
+  };
+
   const handleTool = (next: Tool) => {
     setTool(next);
     setPicked(null);
@@ -897,6 +914,7 @@ const CanvasPage: React.FC = () => {
   const resetZoom = () => applyView(zoomAround(currentView(), 1, viewCenter(), CANVAS_MARGIN));
   const slipViewFor = (node: ComponentNode): SlipView => ({
     key: `${listOpen} ${viewRect.width * zoom} ${viewRect.height * zoom} ${settled}`,
+    avoid: writing?.nodeId !== node.id ? [] : nodes.flatMap((n) => (refPlaces[n.id] || []).map((p) => ({ ...p, x: n.x - node.x + p.x, y: n.y - node.y + p.y }))),
     free: () => {
       const view = currentView();
       const free = freeArea(viewportSize(), { left: 12, top: 12, right: listClearance + 12, bottom: BAR_CLEARANCE });
@@ -1278,9 +1296,8 @@ const CanvasPage: React.FC = () => {
   }, []);
 
   // With a tool on and nothing picked yet, say what to do next.
-  const pickHint = pointing
-    ? 'Click the element you mean, in any sketch'
-    : !tool || composingId || activeComment || isGesturing || (tool === 'style' && selectedNodeId)
+  const pickHint =
+    !tool || composingId || activeComment || isGesturing || (tool === 'style' && selectedNodeId)
       ? null
       : tool === 'comment'
         ? 'Click what should change, in any sketch'
@@ -1460,8 +1477,12 @@ const CanvasPage: React.FC = () => {
                     onStop: () => setPointing(null),
                     possible: nodes.some((n) => n.code || n.url),
                     caret,
+                    onPreview: setConsidered,
+                    onShow: handleShowRef,
                   }}
                   onPointAt={handlePointAt}
+                  onRefPlaces={handleRefPlaces}
+                  considered={considered && (considered.nodeId ?? writing?.nodeId) === node.id ? considered : null}
                   nameOf={(id) => nodes.find((n) => n.id === id)?.name || 'a sketch that is gone'}
                   activeComment={(activeComment?.nodeId === node.id && node.comments?.find((c) => c.id === activeComment.commentId && !c.resolvedAt)) || null}
                   replyDraft={(activeComment && drafts[activeComment.commentId]) || NO_DRAFT}

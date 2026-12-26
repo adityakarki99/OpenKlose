@@ -51,6 +51,25 @@ export function splitRefs(text, refs = []) {
  */
 export const usedRefs = (text, refs) => [...new Set(splitRefs(text, refs).flatMap((part) => (part.ref ? [part.ref] : [])))];
 
+/**
+ * The reference the caret is on: in its name, at either end of it, or past the space put in after it.
+ *
+ * @template {ElementRef} T
+ * @param {string} text
+ * @param {T[]} refs
+ * @param {number} caret
+ * @returns {{ ref: T, end: number } | null}
+ */
+export function refAt(text, refs, caret) {
+  let end = 0;
+  for (const part of splitRefs(text, refs)) {
+    const start = end;
+    end += part.text.length;
+    if (part.ref && caret >= start && (caret <= end || (caret === end + 1 && text[end] === ' '))) return { ref: part.ref, end };
+  }
+  return null;
+}
+
 /** What is saved of them. @param {string} text @param {DraftRef[]} [refs] @returns {ElementRef[]} */
 export const savedRefs = (text, refs) => usedRefs(text, refs).map(({ around: _around, step: _step, ...ref }) => ref);
 

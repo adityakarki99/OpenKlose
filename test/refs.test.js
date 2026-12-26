@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { insertRef, refsProblem, savedRefs, splitRefs, startsRef, stepRef, threadRefs, usedRefs } from '../server/refs.js';
+import { insertRef, refAt, refsProblem, savedRefs, splitRefs, startsRef, stepRef, threadRefs, usedRefs } from '../server/refs.js';
 import { commentsProblem } from '../server/thread.js';
 import { buildFeedbackText } from '../lib/feedback.js';
 import { feedbackOf } from '../server/storeCore.js';
@@ -39,6 +39,13 @@ test('stepping out to what is around it renames it in the text', () => {
   assert.equal(out.text, 'Into @div ');
   assert.equal(usedRefs(out.text, out.refs)[0].element, h1[1]);
   assert.equal(stepRef(out, 'div', 0).text, 'Into @h1 ');
+});
+
+test('the caret is on a name in it, at its ends, and just past the space after it', () => {
+  const refs = [{ name: 'div', element: h1[1] }];
+  const on = (caret) => refAt('Into @div now', refs, caret)?.end ?? null;
+  assert.deepEqual([4, 5, 7, 9, 10, 11].map(on), [null, 9, 9, 9, 9, null]);
+  assert.equal(refAt('@div', refs, -1), null);
 });
 
 test('only whole names count, and deleting the word deletes the reference', () => {

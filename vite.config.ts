@@ -1,5 +1,5 @@
 import path from "path";
-import { build, defineConfig, type Plugin } from "vite";
+import { build, defaultAllowedOrigins, defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -54,6 +54,10 @@ export default defineConfig({
   server: {
     port: 5170,
     host: "0.0.0.0",
+    // Previews are sandboxed iframes, whose origin is `null`. Without it here
+    // the browser blocks their scripts and no sketch renders. The Klose server
+    // refuses a `null` origin on /api itself, so the proxy stays closed to it.
+    cors: { origin: [defaultAllowedOrigins, "null"] },
     proxy: {
       "/api": "http://localhost:5171",
     },

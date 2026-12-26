@@ -102,7 +102,7 @@ server must be there:
 
 ```bash
 node .claude/skills/run-openklose/driver.mjs up --port=5171
-npx vite --cors --host 127.0.0.1 > /tmp/klose-vite.log 2>&1 &
+npm run dev > /tmp/klose-vite.log 2>&1 &
 timeout 30 bash -c 'until curl -sf http://localhost:5170 >/dev/null; do sleep 0.5; done'
 KLOSE_URL=http://localhost:5170 node .claude/skills/run-openklose/driver.mjs drive <<'EOS'
 wait-for Welcome to Klose > button
@@ -111,7 +111,7 @@ errors
 EOS
 ```
 
-Stop it by its port:
+Stop it by its port (killing npm leaves Vite running):
 
 ```bash
 lsof -ti:5170 -sTCP:LISTEN | xargs -r kill
@@ -138,7 +138,7 @@ npm test
 ```
 
 `npm test` passes without Playwright by **skipping** the browser suites: read the
-`skipped` count. To run them (82 tests, 1 to 2 minutes):
+`skipped` count. To run them (83 tests, 1 to 2 minutes):
 
 ```bash
 npm install --no-save --no-audit --no-fund next@16.5.3
@@ -161,12 +161,8 @@ one, use the `npm install --no-save playwright@…` line in `test/README.md`.
   after the element is clicked. Use `fill #feedback-composer :: …`, not `type`.
 - **A screenshot shows a dark card with a spinner.** The preview compiles in its
   own iframe after the page loads. `wait-for <card> > <selector>` first.
-- **Under `npm run dev` every preview spins forever** ("Access to script …
-  from origin 'null' has been blocked by CORS policy"). Previews are sandboxed
-  iframes with a `null` origin, which Vite's default CORS policy refuses. Hence
-  `--cors` above, kept to 127.0.0.1 because it lets any origin read the server.
-  `errors` still lists an `allowTransparency` warning and a blocked websocket there;
-  both are dev-server noise.
+- **Under the Vite dev server `errors` lists two harmless lines**: an
+  `allowTransparency` warning, and a websocket blocked by the preview's CSP.
 - **The copy button's label changes** ("Copy for agent", "Copy 1 new for agent",
   "Copy 1 again for agent", "Copied"). Match `button:has-text("for agent")`.
 - **Don't run `node bin/klose.js init` or `serve` from this checkout.** They act on

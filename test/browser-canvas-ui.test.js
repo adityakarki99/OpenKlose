@@ -62,12 +62,12 @@ async function open({ viewport = { width: 1440, height: 900 }, comments = [], co
    * canvas's zoom out when it places something inside a sandboxed frame, so
    * the point is worked out from the frame's size on screen.
    */
-  const point = async (i, picked) => {
+  const point = async (i, picked, target = (p) => p.getByRole('button', { name: 'Go' })) => {
     const inFrame = frame(i).locator('iframe');
     await page.waitForFunction((el) => getComputedStyle(el).pointerEvents === 'auto', await inFrame.elementHandle());
     await preview(i).locator('body.sb-inspecting').waitFor({ state: 'attached' });
     const box = await inFrame.boundingBox();
-    const at = await preview(i).getByRole('button', { name: 'Go' }).evaluate((el) => {
+    const at = await target(preview(i)).evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight };
     });
@@ -186,6 +186,78 @@ test('a half-written comment survives looking at another sketch, and Escape', { 
   assert.equal(await box.inputValue(), '');
   await pick(0);
   assert.equal(await box.inputValue(), 'Make it wider');
+  await done();
+});
+
+test('a comment names other elements, in this sketch and another, and they are real references', { skip }, async () => {
+  const { page, nodes, pick, point, stored, done } = await open();
+  await pick(0);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await point(0, page.getByRole('button', { name: 'Detach the element' }));
+  const box = page.locator('#feedback-composer');
+  const ready = () => eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+  const heading = (p) => p.getByRole('heading', { name: 'Card' });
+  await ready();
+  await page.keyboard.type('Move this into @');
+  await page.getByText('Click the element you mean, in any sketch').waitFor();
+  await point(0, page.getByRole('img', { name: '@h1 in the comment' }), heading);
+  await ready();
+  // The comment is still about the button, and the words go on where they were.
+  assert.match(await page.getByRole('dialog', { name: 'New comment' }).innerText(), /<button> "Go"/);
+  assert.equal(await box.inputValue(), 'Move this into @h1 ');
+  // The box around the heading is what was meant: it can't be clicked itself.
+  await page.getByRole('navigation', { name: 'What @h1 is' }).getByRole('button', { name: 'div' }).click();
+  await page.getByRole('img', { name: '@div in the comment' }).waitFor();
+  assert.equal(await box.inputValue(), 'Move this into @div ');
+  await box.press('End');
+  await page.keyboard.type('like ');
+  await page.getByRole('button', { name: 'Point at another element' }).click();
+  await point(1, page.locator(`[data-node-id="${nodes[1].id}"]`).getByRole('img', { name: '@h1 in the comment' }), heading);
+  await ready();
+  await page.getByText('in Middle').waitFor();
+  assert.match(await page.locator(`[data-node-id="${nodes[0].id}"]`).getAttribute('aria-label'), /selected/, 'the comment stays where it is');
+  await page.keyboard.press('Enter');
+  await box.waitFor({ state: 'detached' });
+  const saved = async () => (await stored()).nodes[0].comments?.[0];
+  await eventually(saved, 'the comment on disk');
+  const comment = await saved();
+  assert.equal(comment.text, 'Move this into @div like @h1');
+  assert.equal(comment.element.tagName, 'button');
+  assert.deepEqual(comment.refs.map((r) => [r.name, r.element.tagName, r.element.classes, r.nodeId]), [['div', 'div', 'p-6', undefined], ['h1', 'h1', 'text-xl', nodes[1].id]]);
+  assert.ok(comment.refs.every((r) => r.element.locator && !('around' in r)));
+  // Reading it points at them again; the answer can name one too.
+  await page.getByRole('button', { name: /^Comment 1: Move/ }).click();
+  await page.getByRole('img', { name: '@div in the comment', includeHidden: true }).waitFor();
+  const reply = page.getByRole('textbox', { name: 'Reply to comment 1' });
+  await reply.focus();
+  await page.keyboard.type('Or @');
+  await point(0, page.getByRole('navigation', { name: 'What @button is' }));
+  await eventually(() => reply.evaluate((el) => el === document.activeElement), 'the reply to have the keyboard');
+  await page.keyboard.press('Enter');
+  await eventually(async () => (await saved()).replies?.[0]?.refs?.[0]?.name === 'button', 'the reply on disk');
+  await done();
+});
+
+test('Escape stops pointing before it lets go of anything, and the element of a comment can be stepped out of', { skip }, async () => {
+  const { page, pick, point, stored, done } = await open();
+  await pick(0);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const detach = page.getByRole('button', { name: 'Detach the element' });
+  await point(0, detach);
+  const box = page.locator('#feedback-composer');
+  await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+  await page.keyboard.type('Less room @');
+  const pointing = page.getByRole('button', { name: 'Point at another element' });
+  assert.equal(await pointing.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await pointing.getAttribute('aria-pressed'), 'false');
+  assert.equal(await detach.count(), 1);
+  await page.keyboard.press('Backspace');
+  await page.getByRole('navigation', { name: 'Element', exact: true }).getByRole('button', { name: 'div' }).click();
+  await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
+  await page.keyboard.press('Enter');
+  await eventually(async () => (await stored()).nodes[0].comments?.[0]?.element?.classes === 'p-6', 'the comment on the box around the button');
+  assert.equal((await stored()).nodes[0].comments[0].refs, undefined);
   await done();
 });
 

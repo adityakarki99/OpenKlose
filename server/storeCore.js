@@ -85,6 +85,10 @@ export function projectSummary({ id, name, description, nodes, created_at, updat
   };
 }
 
+/** The elements a comment names, each with the name of its sketch when that is another one. */
+const namedRefs = (project, refs) =>
+  refs.map((ref) => (ref.nodeId ? { ...ref, nodeName: (project.nodes || []).find((n) => n.id === ref.nodeId)?.name ?? null } : ref));
+
 /** Pending feedback in a stable, agent-friendly shape, from projects already read. */
 export function feedbackOf(projects, { includeResolved = false } = {}) {
   return projects.flatMap((project) =>
@@ -104,9 +108,10 @@ export function feedbackOf(projects, { includeResolved = false } = {}) {
           text: comment.text,
           createdAt: comment.createdAt,
           element: comment.element || null,
+          ...(comment.refs?.length ? { refs: namedRefs(project, comment.refs) } : {}),
           status: threadStatus(comment),
           ...(isAgent(comment) ? { by: 'agent' } : {}),
-          ...(comment.replies?.length ? { replies: comment.replies.map((r) => ({ by: isAgent(r) ? 'agent' : 'user', text: r.text, createdAt: r.createdAt })) } : {}),
+          ...(comment.replies?.length ? { replies: comment.replies.map((r) => ({ by: isAgent(r) ? 'agent' : 'user', text: r.text, createdAt: r.createdAt, ...(r.refs?.length ? { refs: namedRefs(project, r.refs) } : {}) })) } : {}),
           ...(comment.variant ? { variant: comment.variant } : {}),
           ...(comment.resolvedAt ? { resolvedAt: comment.resolvedAt, resolution: comment.resolution || null } : {}),
           ...(comment.triage

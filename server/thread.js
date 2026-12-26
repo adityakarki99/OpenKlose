@@ -9,6 +9,8 @@
  * No Node or DOM imports: the canvas and the CLI share this.
  */
 
+import { refsProblem } from './refs.js';
+
 export const isAgent = (said) => said?.by === 'agent';
 const lastOf = (comment) => comment.replies?.[comment.replies.length - 1] || comment;
 
@@ -51,6 +53,10 @@ export function commentsProblem(comments) {
     if (!c || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.text !== 'string') return 'every comment needs an id and text';
     if (c.by !== undefined && c.by !== 'agent' && c.by !== 'user') return 'a comment\'s "by" must be "agent" or "user"';
     if (c.replies !== undefined && c.replies !== null && !(Array.isArray(c.replies) && c.replies.every((r) => r && typeof r.id === 'string' && typeof r.text === 'string'))) return 'every reply needs an id and text';
+    for (const said of [c, ...(c.replies || [])]) {
+      const problem = refsProblem(said.refs);
+      if (problem) return problem;
+    }
   }
   return null;
 }

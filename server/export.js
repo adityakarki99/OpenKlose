@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getProject, listProjects, setSavedToRepo } from './store.js';
+import { threadRefs } from './refs.js';
 import { isAgent, isFeedback } from './thread.js';
 
 /**
@@ -78,14 +79,17 @@ function contextBlock(project) {
   return `## Project context\n\n${rows.map(([k, v]) => `- **${k}:** ${String(v).trim()}`).join('\n')}\n\n`;
 }
 
+const oneLine = (text) => (text || '').replace(/\s+/g, ' ');
+
 function commentsBlock(node) {
   // Resolved comments are done; the README only carries what's still open.
   const comments = (node.comments || []).filter((c) => !c.resolvedAt && isFeedback(c));
   if (!comments.length) return '';
   const items = comments.map((c, i) => {
     const el = c.element;
-    const label = el ? [el.tagName || el.tag, el.text].filter(Boolean).join(' ') : '';
-    return `${i + 1}. ${c.text}${label ? ` _(on \`${label}\`)_` : ''}${(c.replies || []).map((r) => `\n   - ${isAgent(r) ? 'Agent' : 'User'}: ${r.text}`).join('')}`;
+    const label = el ? [el.tagName || el.tag, oneLine(el.text)].filter(Boolean).join(' ') : '';
+    const refs = threadRefs(c).map((r) => ` _(@${r.name}: \`${[r.element.tagName, oneLine(r.element.text)].filter(Boolean).join(' ')}\`)_`).join('');
+    return `${i + 1}. ${c.text}${label ? ` _(on \`${label}\`)_` : ''}${refs}${(c.replies || []).map((r) => `\n   - ${isAgent(r) ? 'Agent' : 'User'}: ${r.text}`).join('')}`;
   });
   return `**Pending feedback**\n\n${items.join('\n')}\n\n`;
 }

@@ -13,7 +13,7 @@
  * vite.config.ts, which is what the Klose server serves.
  */
 import { acceptFromCanvas, BRIDGE_VERSION } from '../lib/bridgeProtocol.js';
-import { elementInfo, measurePins, styleTargets } from '../lib/elementInfo.js';
+import { elementInfo, labelElement, measurePins, styleTargets } from '../lib/elementInfo.js';
 import { stepProblem } from '../server/recording.js';
 import { act, record, settled, whereNow } from './recorder';
 import { copyPage, draw } from './screenshot';
@@ -63,12 +63,17 @@ import { watchPasswords } from './secret';
   // The element picker's outline. Appended on first use; never part of a capture
   // or a locator, because it is a child of <html>, not of <body>.
   let highlight: HTMLElement | null = null;
+  let highlightLabel: HTMLElement;
   function ensureHighlight() {
     if (highlight) return highlight;
     highlight = document.createElement('div');
     highlight.setAttribute('data-klose-bridge', '');
     highlight.style.cssText =
       'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #d6261c;background:rgba(214,38,28,.08);border-radius:2px;display:none;';
+    highlightLabel = document.createElement('span');
+    highlightLabel.style.cssText =
+      'position:absolute;left:0;background:#d6261c;color:#fff;font:600 11px/1.2 ui-monospace,monospace;padding:2px 5px;border-radius:3px;white-space:nowrap;';
+    highlight.appendChild(highlightLabel);
     document.documentElement.appendChild(highlight);
     return highlight;
   }
@@ -91,6 +96,7 @@ import { watchPasswords } from './secret';
       height: `${rect.height}px`,
       display: 'block',
     });
+    labelElement(highlightLabel, target);
   }, true);
 
   document.documentElement.addEventListener('mouseleave', () => {

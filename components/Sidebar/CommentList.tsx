@@ -7,6 +7,7 @@ import { variantLetter } from '../../server/variants.js';
 import { prefersReducedMotion } from '../../lib/viewport.js';
 import { CommentActions, CommentMeta } from '../Canvas/CommentSlip';
 import { PinMark } from '../Canvas/CommentPins';
+import { RefText } from '../Canvas/ElementRefs';
 
 export const LIST_WIDTH = 360;
 
@@ -52,12 +53,12 @@ const Row: React.FC<{
           </span>
           <span className="whitespace-pre-wrap text-[15px] leading-snug text-app-primary">
             {isAgent(comment) && <span className="font-bold">Agent: </span>}
-            {comment.text}
+            <RefText text={comment.text} refs={comment.refs} />
           </span>
           {!!comment.replies?.length && (
             <span className="mt-1 flex flex-col gap-1 text-sm leading-snug text-app-secondary">
               {comment.replies.length > 1 && <span className="text-xs text-app-muted">{comment.replies.length - 1} earlier {comment.replies.length === 2 ? 'reply' : 'replies'}</span>}
-              <span className="line-clamp-3 whitespace-pre-wrap"><span className="font-bold">{isAgent(comment.replies[comment.replies.length - 1]) ? 'Agent' : 'You'}: </span>{comment.replies[comment.replies.length - 1].text}</span>
+              <span className="line-clamp-3 whitespace-pre-wrap"><span className="font-bold">{isAgent(comment.replies[comment.replies.length - 1]) ? 'Agent' : 'You'}: </span><RefText text={comment.replies[comment.replies.length - 1].text} refs={comment.replies[comment.replies.length - 1].refs} /></span>
             </span>
           )}
         </button>

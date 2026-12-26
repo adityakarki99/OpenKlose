@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Paintbrush, Trash2, X } from 'lucide-react';
-import type { Comment, CommentTriage, SelectedElementInfo } from '../../types';
+import type { Comment, CommentTriage, ElementRef, SelectedElementInfo } from '../../types';
 import { commentStatus, describeElement, isAgent, timeAgo } from '../../lib/feedback.js';
+import { threadRefs } from '../../server/refs.js';
+import { Crumbs, Draft, Pointing, RefField, RefText } from './ElementRefs';
 
 const EFFORT_TITLE: Record<CommentTriage['effort'], string> = {
   quick: 'Jev: a small, local change',
@@ -33,7 +35,7 @@ export const CommentMeta: React.FC<{ comment: Comment }> = ({ comment }) => {
 };
 
 /** Who is speaking, where the agent is one of the voices. */
-const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; children: string; named: boolean }> = ({ by, at, children, named }) => (
+const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; refs?: ElementRef[]; children: string; named: boolean }> = ({ by, at, refs, children, named }) => (
   <div className="flex flex-col gap-0.5">
     {named && (
       <span className="text-[13px] font-bold text-app-primary">
@@ -41,7 +43,7 @@ const Said: React.FC<{ by?: 'agent' | 'user'; at?: number; children: string; nam
         {at !== undefined && <span className="ml-1.5 font-normal text-app-muted">{timeAgo(at)}</span>}
       </span>
     )}
-    <p className="whitespace-pre-wrap break-words text-[15px] leading-snug text-app-primary">{children}</p>
+    <p className="whitespace-pre-wrap break-words text-[15px] leading-snug text-app-primary"><RefText text={children} refs={refs} pointed /></p>
   </div>
 );
 
@@ -86,14 +88,23 @@ const CloseButton: React.FC<{ label: string; onClick: () => void }> = ({ label, 
   </button>
 );
 
+/** The same element of the same preview. */
+export const sameElement = (a: SelectedElementInfo, b: SelectedElementInfo) => (a.locator || a.path) === (b.locator || b.path);
+
 interface ComposeProps {
   sketchName: string;
   element: SelectedElementInfo | null;
+  /** That element and what is around it, nearest first, when it was just clicked. */
+  around: SelectedElementInfo[];
+  /** Means one of those instead. */
+  onStep: (index: number) => void;
   /** Whether an element of this sketch can be clicked, and if not, what would make that work. */
   canPoint: boolean;
   pointHint?: string;
-  draft: string;
-  onDraftChange: (text: string) => void;
+  draft: Draft;
+  onDraftChange: (draft: Draft) => void;
+  pointing: Pointing;
+  nameOf: (nodeId: string) => string;
   onAdd: (text: string) => void;
   onDetach: () => void;
   onClose: () => void;
@@ -102,7 +113,7 @@ interface ComposeProps {
 }
 
 /** Writing a comment. Opens on what was clicked; another click moves it to another element. */
-export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, canPoint, pointHint, draft, onDraftChange, onAdd, onDetach, onClose, onStyle }) => {
+export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, around, onStep, canPoint, pointHint, draft, onDraftChange, pointing, nameOf, onAdd, onDetach, onClose, onStyle }) => {
   const box = useRef<HTMLTextAreaElement>(null);
   // The click left the keyboard in the preview's frame; the comment is typed here.
   useEffect(() => {
@@ -110,7 +121,7 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, c
     return () => cancelAnimationFrame(id);
   }, [element]);
   const submit = () => {
-    const text = draft.trim();
+    const text = draft.text.trim();
     if (text) onAdd(text);
   };
   const about = element ? describeElement(element) : null;
@@ -138,26 +149,21 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, c
         )}
         <CloseButton label="Close comment" onClick={onClose} />
       </div>
-      <textarea
+      {element && around.length > 1 && (
+        <Crumbs label="Element" around={around} index={around.findIndex((a) => sameElement(a, element))} onIndexChange={onStep} className="-mx-1 -mt-1" />
+      )}
+      <RefField
         id="feedback-composer"
         ref={box}
         aria-label={`Comment on ${sketchName}${about ? `, about ${about}` : ''}`}
-        value={draft}
-        onChange={(e) => onDraftChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            submit();
-          }
-          // Escape lets go of the element, then closes the box. It never reaches
-          // the canvas from here, and the draft survives.
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            if (element) onDetach();
-            else onClose();
-          }
-        }}
+        draft={draft}
+        onDraftChange={onDraftChange}
+        onSubmit={submit}
+        // Escape lets go of the element, then closes the box.
+        onEscape={() => (element ? onDetach() : onClose())}
+        pointing={pointing}
+        sketchName={nameOf}
+        offer
         placeholder={element ? 'What should change about it?' : 'What should change about this sketch?'}
         className="field h-20 resize-none text-[15px]"
       />
@@ -167,7 +173,7 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, c
         </p>
       )}
       <div className="flex gap-2">
-        <button type="button" onClick={submit} disabled={!draft.trim()} className="btn-primary flex-1" title="Add comment (Enter)">
+        <button type="button" onClick={submit} disabled={!draft.text.trim()} className="btn-primary flex-1" title="Add comment (Enter)">
           Add comment
         </button>
         {element && onStyle && (
@@ -187,15 +193,19 @@ export const CommentThread: React.FC<{
   /** The version of the design it is about, when the card has more than one. */
   version?: string;
   /** Kept outside, so closing the box doesn't cost what was typed. */
-  draft: string;
-  onDraftChange: (text: string) => void;
+  draft: Draft;
+  onDraftChange: (draft: Draft) => void;
+  pointing: Pointing;
+  nameOf: (nodeId: string) => string;
   onReply: (text: string) => void;
   onCopy?: () => Promise<boolean>;
   onResolve: () => void;
   onDelete: () => void;
   onClose: () => void;
-}> = ({ comment, number, version, draft, onDraftChange, onReply, onCopy, onResolve, onDelete, onClose }) => {
+}> = ({ comment, number, version, draft, onDraftChange, pointing, nameOf, onReply, onCopy, onResolve, onDelete, onClose }) => {
   const replies = comment.replies || [];
+  // A name means the same all through the conversation, whoever says it.
+  const refs = threadRefs(comment);
   const talk = useRef<HTMLDivElement>(null);
   // A long conversation opens on its newest words.
   useEffect(() => {
@@ -203,7 +213,7 @@ export const CommentThread: React.FC<{
   }, [comment.id, replies.length]);
   const named = isAgent(comment) || replies.length > 0;
   const submit = () => {
-    if (draft.trim()) onReply(draft.trim());
+    if (draft.text.trim()) onReply(draft.text.trim());
   };
   return (
     <div className="flex min-h-0 flex-col gap-2 p-3">
@@ -215,32 +225,27 @@ export const CommentThread: React.FC<{
         )}
         <CloseButton label="Close comment" onClick={onClose} />
       </div>
-      <div ref={talk} className="flex max-h-72 min-h-0 flex-col gap-2.5 overflow-y-auto">
-        <Said by={comment.by} at={comment.createdAt} named={named}>{comment.text}</Said>
-        {replies.map((reply) => <Said key={reply.id} by={reply.by} at={reply.createdAt} named>{reply.text}</Said>)}
+      <div ref={talk} className="flex max-h-72 min-h-0 flex-col gap-2.5 overflow-y-auto pt-0.5">
+        <Said by={comment.by} at={comment.createdAt} refs={refs} named={named}>{comment.text}</Said>
+        {replies.map((reply) => <Said key={reply.id} by={reply.by} at={reply.createdAt} refs={refs} named>{reply.text}</Said>)}
       </div>
       <CommentMeta comment={comment} />
       <div className="flex flex-shrink-0 flex-col gap-2 border-t-[1.5px] border-app-border pt-2.5">
-        <textarea
+        <RefField
           aria-label={`Reply to comment ${number}`}
-          value={draft}
-          rows={draft ? 3 : 1}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              submit();
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-            }
-          }}
+          draft={draft}
+          known={refs}
+          rows={draft.text ? 3 : 1}
+          onDraftChange={onDraftChange}
+          onSubmit={submit}
+          onEscape={onClose}
+          pointing={pointing}
+          sketchName={nameOf}
+          offer={!!draft.text}
           placeholder="Reply"
           className="field resize-none text-[15px]"
         />
-        {draft.trim() && <button type="button" onClick={submit} className="btn-primary" title="Reply (Enter)">Reply</button>}
+        {draft.text.trim() && <button type="button" onClick={submit} className="btn-primary" title="Reply (Enter)">Reply</button>}
       </div>
       <span className="-mx-1.5 -mb-1 flex flex-shrink-0 flex-col">
         <CommentActions number={number} onCopy={onCopy} onResolve={onResolve} onDelete={onDelete} />

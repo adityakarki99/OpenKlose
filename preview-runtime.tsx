@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Babel from '@babel/standalone';
 import { capture } from './preview/screenshot';
-import { elementInfo as describeElement, measurePins, styleTargets } from './lib/elementInfo.js';
+import { elementInfo as describeElement, labelElement, measurePins, styleTargets } from './lib/elementInfo.js';
 import '@tailwindcss/browser';
 
 const rootElement = document.getElementById('root');
@@ -173,7 +173,7 @@ document.addEventListener('mousemove', (event) => {
   if (!target || target === clicked || target === highlight || target.parentNode === highlight) return;
   clicked = null;
   const rect = target.getBoundingClientRect();
-  highlightLabel.textContent = target.tagName.toLowerCase();
+  labelElement(highlightLabel, target);
   Object.assign(highlight.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, display: 'block' });
 });
 

@@ -220,7 +220,7 @@ The names in the frontmatter are for reading. In code, use the variable. It chan
 - **Wash** (#e8f3fa, dark #363f48): hover, the current row, and code blocks inside a box.
 
 ### Named Rules
-**The Pointing Red Rule.** In the app, red marks the one thing being pointed at and what joins its comment to it. Errors and deletes are ink with an icon.
+**The Pointing Red Rule.** In the app, red marks the thing being pointed at, what its comment names, and what joins them. Errors and deletes are ink with an icon.
 
 **The Ink on Yellow Rule.** Text on yellow uses `--app-on-action` in both themes. On a yellow section, focus rings use it too.
 
@@ -329,7 +329,9 @@ A row of tabs between a sketch's header and its preview: the letter in bold, the
 Arrows between cards are ink, 2px on screen at any zoom, with an open head. The words on one say what was pressed. A dashed arrow leads into the selected page, a solid one out of it. Between recorded screens all arrows show; between pages of the app only the selected one's do, or the board would be a net. While a flow is recorded, the bar at the bottom becomes its own: what is happening, the flow's name, a yellow "Save flow" and a quiet "Discard". Tabs, pins and handles go until it is saved.
 
 ### Comment Slip
-The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px for Style, joined to its element by the red line. From the top: the element's name on red in mono, a close button, the comment field, then a yellow "Add comment" and a plain "Style". For a comment on a whole sketch, the sketch's name takes the tag's place. Escape first lets go of the element, then closes the box.
+The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px for Style, joined to its element by the red line. From the top: the element's name on red in mono, a close button, the comment field, then a yellow "Add comment" and a plain "Style". For a comment on a whole sketch, the sketch's name takes the tag's place. Escape first stops pointing, then lets go of the element, then closes the box.
+
+Under the element's name is its path, outermost first, with the current one on red; the same path is in Style. A comment can name other elements: "@" or "Point at another element", then a click in any sketch. Each gets a row with its name and path. While the comment is open, what it names has a 2px dashed red outline with its name on it, and the name is on red in the text. The solid outline and the line belong to the element the comment is about. In the list the names are bold mono, not red.
 
 ### Pins
 Numbers match the comment list and the text copied for the agent.

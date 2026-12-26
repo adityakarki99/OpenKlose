@@ -38,7 +38,7 @@ import { Check, Copy, Loader2, X } from 'lucide-react';
 import { clamp, freePlace, moveFrame, resizeFrame } from '../lib/frameGeometry.js';
 import { boundsOf, CANVAS_MARGIN, READABLE_ZOOM, prefersReducedMotion, fitView, freeArea, isEditableTarget, stepZoom, zoomAround } from '../lib/viewport.js';
 import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
-import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
+import { buildDrawText, buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
 import { withReply } from '../server/thread.js';
 import { insertRef, savedRefs, threadRefs, usedRefs } from '../server/refs.js';
@@ -81,7 +81,7 @@ const PAGE_CARD = { width: 1280, height: 840 };
 const LIST_STORAGE_KEY = 'klose.commentList';
 
 /** What floats over the canvas: a selected sketch's size controls on its left and toolbar above it, and the action bar at the bottom. */
-const SIZE_PANEL_CLEARANCE = 72;
+const SIZE_PANEL_CLEARANCE = 104;
 const TOOLBAR_CLEARANCE = 56;
 const BAR_CLEARANCE = 84;
 
@@ -89,6 +89,17 @@ const BAR_CLEARANCE = 84;
 function readListOpen(): boolean {
   try {
     return window.innerWidth >= 1100 && window.localStorage.getItem(LIST_STORAGE_KEY) === 'open';
+  } catch {
+    return false;
+  }
+}
+
+const COMMENTED_KEY = 'klose.commented';
+
+/** Whether a comment was ever made in this browser: from then on nobody needs telling how. */
+function readCommented(): boolean {
+  try {
+    return window.localStorage.getItem(COMMENTED_KEY) === 'yes';
   } catch {
     return false;
   }
@@ -121,6 +132,7 @@ const CanvasPage: React.FC = () => {
   zoomRef.current = zoom;
 
   // One transient message at a time: undo a delete, what the agent just changed.
+  const [commented, setCommented] = useState(readCommented);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const showToast = useCallback((t: Omit<ToastMessage, 'id'>) => setToast({ ...t, id: Date.now() }), []);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -371,6 +383,8 @@ const CanvasPage: React.FC = () => {
     };
     setNodes((prev) => [...prev, node]);
     setSelectedNodeId(node.id);
+    // It is described first: a comment box beside it would take what is typed.
+    setTool(null);
     describeRef.current = node.id;
   };
   // A new sketch is there to be described: once it is on the canvas it is brought where it can be read, with its field ready.
@@ -615,6 +629,12 @@ const CanvasPage: React.FC = () => {
     setNodes((prev) =>
       prev.map((n) => (n.id === nodeId ? { ...n, comments: [...(n.comments || []), comment], updatedAt: Date.now() } : n))
     );
+    setCommented(true);
+    try {
+      window.localStorage.setItem(COMMENTED_KEY, 'yes');
+    } catch {
+      // The hint comes back next time; nothing else depends on it.
+    }
     setDraft(nodeId, NO_DRAFT);
     setPicked(null);
     setComposingId(null);
@@ -806,7 +826,19 @@ const CanvasPage: React.FC = () => {
       const next = markSent(prev, ids);
       return next.every((n, i) => n === prev[i]) ? prev : next;
     });
+    showToast({ message: 'Copied. Now paste it into the chat with your agent.' });
     return true;
+  };
+  /** Asks for a sketch that is only described so far. */
+  const handleAskToDraw = async (nodeId: string, description: string) => {
+    const node = nodesRef.current.find((n) => n.id === nodeId);
+    if (!node) return;
+    try {
+      await navigator.clipboard.writeText(buildDrawText({ projectId: projectId!, projectName, node: { ...node, description } }));
+      showToast({ message: 'Copied. Paste it into the chat with your agent, and the sketch appears here.' });
+    } catch {
+      showToast({ message: "Couldn't copy: the browser blocked the clipboard.", tone: 'error' });
+    }
   };
   /** What the agent hasn't been given yet, or everything open once it has it all. */
   const copyForAgent = async (from: ComponentNode[]) => {
@@ -1323,8 +1355,10 @@ const CanvasPage: React.FC = () => {
   }, []);
 
   // With a tool on and nothing picked yet, say what to do next.
-  const pickHint =
-    !tool || composingId || activeComment || isGesturing || (tool === 'style' && selectedNodeId)
+  // Until the first comment ever, say how to start: it is what the canvas is for.
+  const pickHint = !tool && !commented && nodes.some((n) => n.code || n.url) && !nodes.some((n) => n.comments?.length)
+    ? 'Press Comment, then click what should change'
+    : !tool || composingId || activeComment || isGesturing || (tool === 'style' && selectedNodeId)
       ? null
       : tool === 'comment'
         ? 'Click what should change, in any sketch'
@@ -1391,16 +1425,16 @@ const CanvasPage: React.FC = () => {
         {isContextPopUpOpen && (
           <div
             role="dialog"
-            aria-label="Project context"
+            aria-label="Notes for your agent"
             className="box slip-in absolute right-2.5 z-50 flex h-fit max-h-[calc(100vh-80px)] w-[min(420px,calc(100vw-20px))] flex-col overflow-hidden"
             style={{ top: FILE_BAR_HEIGHT + 8 }}
           >
             <div className="flex items-center justify-between px-4 pt-3">
-              <h2 className="text-lg font-bold text-app-primary">Project context</h2>
+              <h2 className="text-lg font-bold text-app-primary">Notes for your agent</h2>
               <button
                 onClick={() => setIsContextPopUpOpen(false)}
                 className="btn-icon"
-                aria-label="Close project context"
+                aria-label="Close notes for your agent"
               >
                 <X size={16} />
               </button>
@@ -1525,6 +1559,7 @@ const CanvasPage: React.FC = () => {
                   onCloseSlip={handleCloseSlip}
                   onTool={handleTool}
                   onUpdate={handleUpdateNode}
+                  onAskToDraw={(id, description) => void handleAskToDraw(id, description)}
                   toolbarRoom={selectedNodeId === node.id ? (viewRect.x + viewRect.width - node.x) * zoom - listClearance - 8 : undefined}
                   onKeyboardSelect={setSelectedNodeId}
                   onZoomTo={fitNode}

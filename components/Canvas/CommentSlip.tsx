@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Paintbrush, Trash2, X } from 'lucide-react';
 import type { Comment, CommentTriage, ElementRef, SelectedElementInfo } from '../../types';
+import { elementLabel, elementName } from '../../lib/elementWords.js';
 import { commentStatus, describeElement, isAgent, timeAgo } from '../../lib/feedback.js';
 import { threadRefs } from '../../server/refs.js';
 import { Crumbs, Draft, Pointing, RefField, RefText } from './ElementRefs';
@@ -126,13 +127,13 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, a
     const text = draft.text.trim();
     if (text) onAdd(text);
   };
-  const about = element ? describeElement(element) : null;
+  const about = element ? elementLabel(element) : null;
   return (
     <div className="flex flex-col gap-2.5 p-3">
       <div className="flex items-center justify-between gap-2">
         {element ? (
-          <span className="point-tag !py-0 !pr-0">
-            <span className="truncate" title={about!}>{about}</span>
+          <span className="point-tag !font-sans !text-sm !py-0 !pr-0">
+            <span className="truncate" title={describeElement(element)}>{about}</span>
             <button
               type="button"
               onClick={() => {
@@ -173,6 +174,7 @@ export const CommentComposer: React.FC<ComposeProps> = ({ sketchName, element, a
                 onIndexChange={onStep}
                 onPreview={onConsider}
                 look="plain"
+                nameOf={(i) => elementName({ tagName: around[i].tagName, fullClasses: around[i].classes })}
                 className="-mx-1"
               />
             )
@@ -232,7 +234,7 @@ export const CommentThread: React.FC<{
     <div className="flex min-h-0 flex-col gap-2 p-3">
       <div className="flex flex-shrink-0 items-center justify-between gap-2">
         {comment.element ? (
-          <span className="point-tag"><span className="truncate" title={describeElement(comment.element)}>{describeElement(comment.element)}</span></span>
+          <span className="point-tag !font-sans !text-sm"><span className="truncate" title={describeElement(comment.element)}>{elementLabel(comment.element)}</span></span>
         ) : (
           <span className="text-[15px] font-bold text-app-primary">{version ? `All of version ${version}` : 'Whole sketch'}</span>
         )}

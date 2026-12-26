@@ -168,7 +168,7 @@ The person's sketches are the content. They lie on a flat pale page, and the app
 
 The app is the working sibling of the website at klosegrid.com. It shares the lettering, the mark, the ink, the yellow and the red. It has a paler page blue, smaller type and none of the site's brick drawings.
 
-The dark theme is the same system on a near-black page. Yellow and its ink text do not change. Klose follows the computer's setting until the person picks a theme.
+The dark theme is the same system on a near-black page. Yellow and its ink text do not change. Klose follows the computer's setting until the person picks a theme, and again once they choose "Match this computer" in Settings.
 
 **Key Characteristics:**
 - White boxes with 1.5px ink edges on a flat page.
@@ -247,7 +247,7 @@ The names in the frontmatter are for reading. In code, use the variable. It chan
 Numbers that line up or change use tabular figures.
 
 ### Named Rules
-**The Machine Text Rule.** Mono is only for what a person would copy, type or find in a file: code, element names, paths, commands and tokens. Labels, counts and headings are Gabarito.
+**The Machine Text Rule.** Mono is only for what a person would copy, type or find in a file: code, classes, paths, commands and tokens. Labels, counts and headings are Gabarito. An element that is pointed at gets a plain name in Gabarito, such as Button “Save” (`lib/elementWords.js`), with its tag in the tooltip; the names typed into a comment, such as `@h1`, are for the agent and stay mono.
 
 **The Sentence Case Rule.** Labels are written as normal words in normal case. No uppercase tracked labels, and no small label above a heading.
 
@@ -289,11 +289,11 @@ Icons are Lucide outlines, 13px to 18px, in the text's colour. The mark is four 
 Flat tiles. Colour changes on hover and press, over 150ms; the button does not move.
 - **Shape:** 8px corners, 1.5px edge, 36px tall, 12px side padding, 14px label. Add `.btn-lg` for 44px tall, 18px padding and a 16px label.
 - **`.btn`:** a box with a strong edge. The normal choice.
-- **`.btn-primary`:** yellow with ink text. Use it for the next step, once per page or box. On the canvas the open comment box has its own beside the bar's.
+- **`.btn-primary`:** yellow with ink text. Use it for the next step, once per page or box. On the canvas the open comment box has its own beside the bar's. Copy for agent is yellow only while the agent hasn't been given everything.
 - **`.btn-quiet`, `.btn-icon`:** no fill or edge, for bars and panels. With `aria-pressed="true"` they fill with ink.
 - **`.btn.btn-ink`:** a step that can't be taken back, such as Delete file.
 - **Disabled:** no fill, muted text at 62%. `.btn` and `.btn-primary` keep a light edge.
-- **Feedback:** a copy button turns into a tick and "Copied" for a moment. A slow one shows a spinner in place of its icon.
+- **Feedback:** a copy button turns into a tick and "Copied" for a moment, and a copy for the agent also says to paste it into the chat with them. A slow one shows a spinner in place of its icon.
 
 ### Focus
 Every control gets a 3px ink ring, 2px away. Fields have it 1px away. Rows, tabs and menu items draw it inside their edge so it is not cut off. Do not remove it without drawing it somewhere else.
@@ -329,7 +329,7 @@ A row of tabs between a sketch's header and its preview: the letter in bold, the
 Arrows between cards are ink, 2px on screen at any zoom, with an open head. The words on one say what was pressed. A dashed arrow leads into the selected page, a solid one out of it. Between recorded screens all arrows show; between pages of the app only the selected one's do, or the board would be a net. While a flow is recorded, the bar at the bottom becomes its own: what is happening, the flow's name, a yellow "Save flow" and a quiet "Discard". Tabs, pins and handles go until it is saved.
 
 ### Comment Slip
-The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px for Style, joined to its element by the red line. From the top: the element's name on red in mono, a close button, the comment field and the line under it, then a yellow "Add comment" and a plain "Style". For a comment on a whole sketch, the sketch's name takes the tag's place. Escape first stops pointing, then lets go of the element, then closes the box.
+The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px for Style, joined to its element by the red line. From the top: the element's plain name on red, a close button, the comment field and the line under it, then a yellow "Add comment" and a plain "Style". For a comment on a whole sketch, the sketch's name takes the tag's place. Escape first stops pointing, then lets go of the element, then closes the box.
 
 One line under the field is about one thing at a time: the path of the name the caret is on, else the path of the comment's own element, or what to click while pointing. A path is outermost first; hovering or focusing a step outlines that element on the canvas before it is chosen. The "@" at the end of the line starts pointing, as typing one does.
 

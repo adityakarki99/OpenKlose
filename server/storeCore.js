@@ -160,11 +160,11 @@ export const DEMO_SKETCH_CODE = `export default function WelcomeCard() {
       </div>
       <h2 className="text-lg font-semibold text-slate-900">This is a sketch</h2>
       <p className="mt-2 text-sm text-slate-600">
-        A live-rendered preview, not a labeled box. Leave a comment below, or click an element in
-        the preview to scope feedback to it — then ask your agent to address it.
+        It is drawn from real code, so everything in it can be pointed at. Press Comment at the
+        bottom, click something in here and say what should change. Your agent does the rest.
       </p>
       <button className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white">
-        Ask your agent to build this
+        Try commenting on this button
       </button>
     </div>
   );
@@ -174,11 +174,10 @@ export const DEMO_SKETCH_CODE = `export default function WelcomeCard() {
 /** The sketch `klose init` (and "Try an example") puts on an empty canvas. */
 export const DEMO_NODE = {
   name: 'Welcome to Klose',
-  description: 'A live-rendered preview, not a static mockup — this is what a sketch looks like.',
+  description: 'An example of a sketch, to try commenting on.',
   notes:
-    "Created by `klose init` so the canvas isn't empty on first run. Leave a comment on it (or " +
-    'click an element in the preview) to see feedback flow back to your agent, then ask it to ' +
-    'build something real for your project — that replaces this note with actual work.',
+    "Made by `klose init` so the canvas isn't empty on first run. Comment on it to see how a " +
+    'comment reaches your agent, then ask for something real.',
   code: DEMO_SKETCH_CODE,
 };
 

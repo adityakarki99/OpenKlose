@@ -25,7 +25,7 @@ export function ProjectContextPanel({
                     autoFocus
                     value={projectContext.projectDescription || ''}
                     onChange={(e) => onUpdateProjectContext({ ...projectContext, projectDescription: e.target.value })}
-                    placeholder="Describe your project here... (Target audience, brand voice, key features, design inspiration)"
+                    placeholder="Who is it for? What should it feel like? Which sites or apps do you like the look of?"
                     className={`${field} h-52`}
                 />
             </label>
@@ -39,7 +39,7 @@ export function ProjectContextPanel({
                 />
             </label>
             <p className="text-sm leading-snug text-app-muted">
-                Saved as you type. Your coding agent reads this when it builds a sketch, so be specific about the tokens and conventions to follow.
+                Saved as you type, for every sketch in this file. Your agent reads it before it draws or builds.
             </p>
         </div>
     );

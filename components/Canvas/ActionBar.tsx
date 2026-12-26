@@ -37,7 +37,8 @@ const Word: React.FC<{ children: React.ReactNode }> = ({ children }) => <span cl
 
 /**
  * The one bar of the canvas: the tools on the left, and on the right the
- * comments and handing them to the agent, which is where the work ends.
+ * comments and handing them to the agent, which is where the work ends. That
+ * button is yellow only while there is something the agent hasn't been given.
  */
 export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, styleBlocked, canComment, onAdd, onPages, pagesOpen = false, onUndo, onRedo, canUndo, canRedo, open, sendable, waiting, fresh, listOpen, onToggleList, onCopy, copied }) => (
   <div role="toolbar" aria-label="Canvas tools" className="box flex max-w-full items-center gap-0.5 p-1.5">
@@ -85,10 +86,10 @@ export const ActionBar: React.FC<ActionBarProps> = ({ tool, onComment, onStyle, 
     </button>
     <button
       type="button"
-      className="btn-primary ml-1 @max-[460px]:px-2.5"
+      className={`${fresh || copied ? 'btn-primary' : 'btn'} ml-1 @max-[460px]:px-2.5`}
       onClick={onCopy}
       disabled={sendable === 0}
-      title={fresh ? 'Copy what the agent has not been given yet, ready to paste into it' : sendable ? 'The agent has these already; copy them once more' : 'Comments you add are copied for the agent here'}
+      title={fresh ? 'Copy what your agent has not seen yet, then paste it into the chat with your agent' : sendable ? 'You copied these already. Copy them once more' : 'Add a comment first. Then copy it here and paste it into the chat with your agent'}
     >
       {copied ? <Check size={16} /> : <Copy size={16} />}
       <span aria-live="polite">

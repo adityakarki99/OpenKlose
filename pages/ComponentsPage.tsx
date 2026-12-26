@@ -150,7 +150,7 @@ const LivePreview: React.FC<{ component: RepoComponent; source: string | null }>
       <div className="w-full rounded-lg border-[1.5px] border-app-border bg-app-surface p-3">
         {source ? <SizedPreview key={component.name} code={source} exportName={component.name} /> : <div className="grid h-40 place-items-center"><Loader2 size={18} className="animate-spin" /></div>}
       </div>
-      <p className="mt-1.5 text-sm text-app-muted">Drawn on its own in a sandbox, with no props given.</p>
+      <p className="mt-1.5 text-sm text-app-muted">Drawn with none of its props filled in, so it may look empty or unfinished.</p>
     </>
   );
 };
@@ -387,8 +387,8 @@ const ComponentsPage: React.FC = () => {
                   {classifying ? `Classifying ${unclassified}…` : `Classify ${unclassified} with Jev`}
                 </button>
               )}
-              <button type="button" onClick={() => load(true)} disabled={refreshing} className="btn" title="Read the repo again">
-                <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> Rescan
+              <button type="button" onClick={() => load(true)} disabled={refreshing} className="btn" title="Look through the repo again for new or changed components">
+                <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> Refresh
               </button>
             </div>
           </div>
@@ -425,17 +425,12 @@ const ComponentsPage: React.FC = () => {
               </>
             )}
           </div>
-          {!jevAvailable && index && (
-            <p className="mt-2 text-sm text-app-secondary">
-              Set <code className="font-mono">TYPESAFE_API_KEY</code> before starting Klose to sort these by role and search them by meaning with Jev.
-            </p>
-          )}
           {classifyNote && <p role="status" className="mt-2 text-sm text-app-secondary">{classifyNote}</p>}
 
-          {!onlyIds && (roles.length > 0 || categories.length > 0) && (
+          {!onlyIds && (roles.length > 0 || categories.length > 1) && (
             <div className="mt-4 space-y-2">
               {roles.length > 0 && <Filters label="Role" options={roles.map((r) => ({ id: r.role, name: ROLE_LABELS[r.role], count: r.count }))} value={role} onChange={(id) => setRole(id as ComponentRole | null)} />}
-              {categories.length > 0 && <Filters label="Folder" options={categories.map((c) => ({ ...c, id: c.name }))} value={category} onChange={setCategory} />}
+              {categories.length > 1 && <Filters label="Folder" options={categories.map((c) => ({ ...c, id: c.name }))} value={category} onChange={setCategory} />}
             </div>
           )}
 
@@ -512,6 +507,11 @@ const ComponentsPage: React.FC = () => {
                   );
                 })}
               </ul>
+            )}
+            {!jevAvailable && index && index.count > 0 && (
+              <p className="text-sm text-app-muted">
+                To search by what you need instead of by name, set <code className="font-mono">TYPESAFE_API_KEY</code> before starting Klose. That turns on Jev.
+              </p>
             )}
           </div>
         </div>

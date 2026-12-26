@@ -43,11 +43,11 @@ after(async () => {
 });
 
 /** Three sketches in a row, wider together than the window. */
-async function open({ viewport = { width: 1440, height: 900 }, comments = [], colorScheme = 'light' } = {}) {
+async function open({ viewport = { width: 1440, height: 900 }, comments = [], colorScheme = 'light', size = { width: 420, height: 300 } } = {}) {
   const project = await store.createProject(cwd, 'UI');
   const nodes = [];
   for (const [i, name] of ['Left', 'Middle', 'Right'].entries()) {
-    nodes.push(await store.addNode(cwd, project.id, { name, code: CODE, x: 100 + i * 500, y: 100, width: 420, height: 300, comments: i === 0 ? comments : [] }));
+    nodes.push(await store.addNode(cwd, project.id, { name, code: CODE, x: 100 + i * (size.width + 80), y: 100, ...size, comments: i === 0 ? comments : [] }));
   }
   const page = await browser.newPage({ viewport, colorScheme });
   const errors = [];
@@ -119,6 +119,78 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     assert.ok(!overlap(panel, bar) && panel.x >= 0 && panel.x + panel.width <= viewport.width, 'the Style panel is out of view');
     await page.getByRole('button', { name: 'Close style' }).click({ timeout: 2000 });
     assert.equal(await page.getByRole('button', { name: 'Style', exact: true }).evaluate((el) => el === document.activeElement), true, 'focus returns');
+    await done();
+  });
+}
+
+const FAR_OUT = { width: 1400, height: 1000 };
+const zoomOf = async (page) => Number.parseInt(await page.getByRole('button', { name: /^Zoom \d+%/ }).innerText(), 10);
+
+test('a wide board opens in the middle, with names that can be read and no panel over the next sketch', { skip }, async () => {
+  const { page, frame, pick, done } = await open({ size: FAR_OUT });
+  assert.ok((await zoomOf(page)) < 50);
+  const [left, right] = [await frame(0).boundingBox(), await frame(2).boundingBox()];
+  const [before, after] = [left.x, 1440 - right.x - right.width];
+  // The size controls' room on the left is all the two sides may differ by.
+  assert.ok(Math.abs(before - after) <= 74, `${before}px on the left, ${after}px on the right`);
+  const name = await frame(1).getByText('Middle', { exact: true }).evaluate((el) => (Number.parseFloat(getComputedStyle(el).fontSize) * el.getBoundingClientRect().width) / el.offsetWidth);
+  assert.ok(name >= 12.5, `the name is ${name}px on screen`);
+  await pick(1);
+  await page.getByRole('toolbar', { name: 'Middle actions' }).waitFor();
+  const panel = page.getByRole('group', { name: 'Frame size' });
+  if (await panel.count()) assert.ok((await panel.boundingBox()).height <= (await frame(1).boundingBox()).height + 2, 'the size panel is taller than its sketch');
+  await done();
+});
+
+test('a new sketch lands clear of the others, close enough to write in', { skip }, async () => {
+  const { page, frame, stored, done } = await open({ size: FAR_OUT });
+  await page.keyboard.press('n');
+  const field = page.getByRole('textbox', { name: 'What should this sketch be?' });
+  await field.waitFor();
+  await eventually(() => field.evaluate((el) => el === document.activeElement), 'the field to have the keyboard');
+  await page.keyboard.type('A pricing table');
+  assert.ok((await zoomOf(page)) >= 50);
+  const added = await page.locator('[data-node-id]').last().boundingBox();
+  for (const i of [0, 1, 2]) assert.ok(!overlap(added, await frame(i).boundingBox()), `it lies on sketch ${i}`);
+  await page.keyboard.press('Tab');
+  await eventually(async () => (await stored()).nodes.at(-1).description === 'A pricing table', 'the description on disk');
+  await done();
+});
+
+test('going to a sketch from far out brings it close: from the list of sketches, and by its name bar', { skip }, async () => {
+  const { page, frame, done } = await open({ size: FAR_OUT });
+  const far = await zoomOf(page);
+  await page.getByRole('button', { name: /jump to one/ }).click();
+  await page.getByRole('menuitem', { name: 'Right' }).click();
+  await eventually(async () => (await zoomOf(page)) > far, 'a closer view');
+  await page.keyboard.press('Shift+Digit1');
+  await eventually(async () => (await zoomOf(page)) === far, 'all of them again');
+  await frame(0).dblclick({ position: { x: 60, y: 8 } });
+  await eventually(async () => (await zoomOf(page)) > far, 'a closer view of the first');
+  await done();
+});
+
+test('a board can be dragged past where the canvas starts', { skip }, async () => {
+  const { page, frame, stored, done } = await open();
+  const box = await frame(0).boundingBox();
+  await page.mouse.move(box.x + 90, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 90, box.y + 8, { steps: 6 });
+  await page.mouse.up();
+  await eventually(async () => (await stored()).nodes[0].x < 0, 'a place left of the start on disk');
+  await done();
+});
+
+for (const width of [360, 390, 430]) {
+  test(`on a ${width}px phone the bar and a sketch's menu stay inside the window`, { skip }, async () => {
+    const { page, pick, done } = await open({ viewport: { width, height: 844 }, comments: [{ id: 'c1', text: 'Hi', createdAt: 1 }, { id: 'c2', text: 'And?', by: 'agent', createdAt: 2 }] });
+    const bar = await page.getByRole('toolbar', { name: 'Canvas tools' }).boundingBox();
+    const copy = await page.getByRole('button', { name: 'Copy 1 new for agent', exact: true }).boundingBox();
+    assert.ok(copy.x + copy.width <= bar.x + bar.width - 4, 'the copy button runs out of its bar');
+    await pick(0);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    const menu = await page.getByRole('menu', { name: 'More actions' }).boundingBox();
+    assert.ok(menu.x >= 0 && menu.x + menu.width <= width, `the menu is at ${menu.x}`);
     await done();
   });
 }

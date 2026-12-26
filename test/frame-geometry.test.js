@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveFrame, resizeFrame, snapTo } from '../lib/frameGeometry.js';
+import { freePlace, moveFrame, resizeFrame, snapTo } from '../lib/frameGeometry.js';
 
 const limits = { canvasWidth: 1000, canvasHeight: 800, minWidth: 200, minHeight: 120, grid: 20 };
 const frame = { x: 100, y: 100, width: 400, height: 300 };
@@ -72,4 +72,27 @@ test('snapTo rounds positions and can be turned off', () => {
   assert.equal(snapTo(113, 20, true), 120);
   assert.equal(snapTo(113, 20, false), 113);
   assert.equal(snapTo(113, 0, true), 113);
+});
+
+test('a frame may go into the room around the canvas when the limits allow it', () => {
+  const roomy = { ...limits, minX: -600, minY: -400 };
+  assert.deepEqual(moveFrame(frame, { dx: -200, dy: -9999, snap: true, limits: roomy }), { x: -100, y: -400 });
+  const west = resizeFrame(frame, { handle: 'nw', dx: -9999, dy: -9999, snap: false, limits: roomy });
+  assert.deepEqual([west.x, west.y, west.x + west.width, west.y + west.height], [-600, -400, 500, 400]);
+});
+
+test('a new frame takes the nearest free place, on the grid', () => {
+  const options = { gap: 40, grid: 20 };
+  const wanted = { x: 207, y: 193, width: 400, height: 300 };
+  assert.deepEqual(freePlace(wanted, [], options), { x: 200, y: 200 });
+  // Right on top of another: it moves just clear of it, the short way.
+  const other = { x: 200, y: 200, width: 1000, height: 300 };
+  const at = freePlace({ ...wanted, y: 300 }, [other], options);
+  assert.deepEqual(at, { x: 200, y: 540 });
+  // A place next to one sketch is no use when another is there.
+  const below = { x: 0, y: 520, width: 1400, height: 300 };
+  const next = freePlace({ ...wanted, y: 300 }, [other, below], options);
+  for (const f of [other, below]) {
+    assert.ok(next.x >= f.x + f.width + 40 || next.x + 440 <= f.x || next.y >= f.y + f.height + 40 || next.y + 340 <= f.y);
+  }
 });

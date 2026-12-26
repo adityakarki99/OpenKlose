@@ -257,14 +257,14 @@ Every working screen has a 52px bar at the top (`FILE_BAR_HEIGHT`). It is a box 
 
 **A page** scrolls below the bar. Its column is centred, 1024px wide for lists (Files, Components, repos) and 672px for forms and settings. Side padding is 16px, 32px from 640px up. The top padding is 32px, 40px from 768px up. Start with the page title, then one line of body text, with the main button at the right of the same row. Content goes in one box, with rows split by 1.5px rules, not in a grid of cards. The home page is 1152px wide.
 
-**The canvas** fills the window below its bar. The dots sit on a 20px grid that scales with the zoom, and are hidden below 40%. The action bar is centred at the bottom, 16px from the edge, and zoom is at the bottom left. The comment list is a 360px panel at the right, closed until asked for, and full width below 640px. Boxes, pins and toolbars keep one screen size at every zoom.
+**The canvas** fills the window below its bar. A file opens with its sketches in the middle of the free part, and there is room to scroll and drag past the canvas's top and left. A new sketch takes the nearest free place, never on top of another, and is brought close enough to write in. Going to a sketch from a list does the same when the canvas is below 50%. The dots sit on a 20px grid that scales with the zoom, and are hidden below 40%. The action bar is centred at the bottom, 16px from the edge, and zoom is at the bottom left. The comment list is a 360px panel at the right, closed until asked for, and full width below 640px. Boxes, pins and toolbars keep one screen size at every zoom.
 
-**Narrow windows.** Pages use 640px, 768px and 1024px. The bottom row of the canvas folds by the room it has, not by the window: words give way to icons at 1090px, zoom moves above the bar at 860px, and the bar tightens again at 520px. An icon left alone keeps its name for screen readers.
+**Narrow windows.** Pages use 640px, 768px and 1024px. The bottom row of the canvas folds by the room it has, not by the window: words give way to icons at 1090px, zoom moves above the bar at 860px, the bar tightens again at 520px, and at 460px the copy button keeps its icon and what is new. An icon left alone keeps its name for screen readers.
 
 ### Named Rules
 **The Beside Rule.** A comment or style box opens next to its element, never in a side panel. `lib/slip.js` tries the right of the sketch, then the left, then either side of the element, then below, above and last over it. It keeps a 24px gap and stays clear of the bar and the open list.
 
-**The One Thing Rule.** While something is pointed at, its box replaces the sketch's own toolbar, size panel and resize handles. The canvas bar, zoom and pins stay.
+**The One Thing Rule.** While something is pointed at, its box replaces the sketch's own toolbar, size panel and resize handles. The canvas bar, zoom and pins stay; the minimap steps back.
 
 ## Elevation & Depth
 
@@ -318,7 +318,7 @@ Every control gets a 3px ink ring, 2px away. Fields have it 1px away. Rows, tabs
 Tabs are 15px, soft ink, and ink at 700 with a 3px yellow underline when open. The Settings button uses the wash when it is the current page.
 
 ### Sketch
-A frame with a 40px header and the preview below. The header holds the name, small details, and "Built" with a tick and the file path in green. The edge is 1.5px in the frame colour, ink on hover, and 3px ink when selected.
+A frame with a 40px header and the preview below. The header holds the name, small details, and "Built" with a tick and the file path in green. Zoomed out, it grows over the top of the preview so the name stays 13px on screen, down to about 25%. A double-click on it zooms to the sketch. The size panel shows from 50% up, or when the sketch is as tall as the panel. The edge is 1.5px in the frame colour, ink on hover, and 3px ink when selected.
 
 The preview belongs to the person's project. It runs in its own frame with that project's tokens. Klose sets only the background colour behind it and, while a tool is on, a red outline and name on the element under the pointer. App fonts, classes and colours stay outside.
 

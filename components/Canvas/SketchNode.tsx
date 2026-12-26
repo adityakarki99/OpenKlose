@@ -6,13 +6,14 @@ import { copyImageToClipboard, downloadDataUrl, screenshotFileName } from '../..
 import Preview, { PreviewHandle } from '../Runtime/Preview';
 import LivePreview, { LiveHandle, RecordedEvent, Shot } from '../Runtime/LivePreview';
 import CodeView from './CodeView';
-import { SketchSizePanel, SketchToolbar } from './SketchToolbar';
+import { SIZE_PANEL_HEIGHT, SketchSizePanel, SketchToolbar } from './SketchToolbar';
 import { CommentPins, EdgePins } from './CommentPins';
 import { CommentComposer, CommentThread } from './CommentSlip';
 import { Rect, Slip, SlipView } from './Slip';
 import type { Tool } from './ActionBar';
 import { FlowApproval, FlowChip } from './FlowApproval';
 import { PIN, edgePin } from '../../lib/pinLayout.js';
+import { READABLE_ZOOM } from '../../lib/viewport.js';
 import { openComments } from '../../lib/feedback.js';
 import { MAX_SNAPSHOT_CHARS } from '../../server/storeCore.js';
 import { harnessAddress } from '../../server/harnessCore.js';
@@ -108,6 +109,8 @@ interface SketchNodeProps {
   toolbarRoom?: number;
   /** Enter or Space on the focused frame. */
   onKeyboardSelect: (id: string) => void;
+  /** Its name bar was double-clicked: bring it close enough to read. */
+  onZoomTo: (id: string) => void;
   /** The style panel rewrote the sketch's code. */
   onStyleCode: (id: string, code: string, variantId: string | null) => void;
   onResize: (id: string, size: { width?: number; height?: number }) => void;
@@ -196,6 +199,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   onUpdate,
   toolbarRoom,
   onKeyboardSelect,
+  onZoomTo,
   onStyleCode,
   onResize,
   onPinClick,
@@ -446,6 +450,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   const hitSize = RESIZE_HANDLE_HIT_SIZE / zoom;
   // Zoomed far out, full-size controls would bury the sketch they belong to.
   const roomForControls = Math.min(node.width, node.height) * zoom >= 120;
+  // The size panel is taller than that: far out it would lie over the sketch next door.
+  const roomForSizes = roomForControls && (zoom >= READABLE_ZOOM || node.height * zoom >= SIZE_PANEL_HEIGHT);
   const showPins = hasPreview && !showCode && !isResizing && !recording;
   const previewArea = { width: node.width, height: node.height - headerHeight };
 
@@ -477,7 +483,9 @@ const SketchNode: React.FC<SketchNodeProps> = ({
     document.querySelector<HTMLElement>(selector)?.focus();
   };
   // The name stays readable when the canvas is zoomed out, as far as the header has room for it.
-  const nameSize = Math.min(27, Math.max(15, 13 / zoom));
+  // Far out the bar grows over the top of the preview to fit it, without the preview being laid out again.
+  const barHeight = Math.min(88, Math.max(40, 23 / zoom));
+  const nameSize = Math.min(54, Math.max(15, 13 / zoom));
   const roomForDetails = zoom >= 0.7;
   const edge = isSelected ? 3 : agentBadge ? 2.5 : 1.5;
 
@@ -531,7 +539,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           onLint={onLint ? () => onLint(node.id) : undefined}
         />
       )}
-      {isSelected && !isGesturing && !slip && !recording && roomForControls && (
+      {isSelected && !isGesturing && !slip && !recording && roomForSizes && (
         <SketchSizePanel node={node} zoom={zoom} onResize={onResize} onFit={hasPreview ? handleFit : undefined} canFit={canFit} />
       )}
 
@@ -617,8 +625,18 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           {agentBadge}
         </div>
       )}
-      <div ref={headerRef} className="flex-shrink-0">
-      <div className="flex h-10 flex-shrink-0 items-center gap-2.5 overflow-hidden border-b-[1.5px] border-app-border px-3.5">
+      <div ref={headerRef} className="relative z-[1] flex-shrink-0">
+      <div
+        className={`flex flex-shrink-0 items-center gap-2.5 overflow-hidden rounded-t-[10px] border-b-[1.5px] border-app-border bg-app-surface-elevated px-3.5 ${
+          // What it covers can still be pointed at.
+          isPicking && barHeight > 40 ? 'pointer-events-none [&_button]:pointer-events-auto' : ''
+        }`}
+        style={{ height: barHeight, marginBottom: node.variants?.length ? 0 : 40 - barHeight }}
+        onDoubleClick={(e) => {
+          if (tool || (e.target as HTMLElement).closest('button, select')) return;
+          onZoomTo(node.id);
+        }}
+      >
         <span className="min-w-[30%] flex-shrink truncate font-bold leading-none text-app-primary" style={{ fontSize: nameSize, lineHeight: 1.3 }} title={node.name}>
           {node.name || 'Untitled sketch'}
         </span>
@@ -656,7 +674,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           </>
         )}
         {/* The built path lives in the header, so it never covers the preview. */}
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-app-built">
+        <span className={`flex items-center justify-end gap-2 text-app-built ${roomForDetails ? 'min-w-0 flex-1' : 'ml-auto flex-shrink-0'}`}>
           {isBuilt && roomForDetails && node.builtFilePath && (
             <span className="flex min-w-0 items-center gap-1 font-mono text-xs" title={node.builtFilePath}>
               <FileCode2 size={12} className="flex-shrink-0" aria-hidden="true" />
@@ -664,7 +682,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             </span>
           )}
           {isBuilt && (
-            <span className="flex flex-shrink-0 items-center gap-1 font-semibold" style={{ fontSize: Math.min(nameSize, 22) - 2 }}>
+            <span className="flex flex-shrink-0 items-center gap-1 font-semibold" style={{ fontSize: Math.min(nameSize, 44) - 2 }}>
               <Check size="1em" strokeWidth={3} aria-hidden="true" /> Built
             </span>
           )}
@@ -855,7 +873,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             <div
               {...(slip === 'compose' ? { role: 'img', 'aria-label': 'Element for the next comment' } : { 'aria-hidden': true })}
               data-testid={slip === 'style' ? 'style-outline' : undefined}
-              className="absolute rounded-[3px] outline-solid outline-app-point-line"
+              className="absolute z-[2] rounded-[3px] outline-solid outline-app-point-line"
               style={{ left: pointed.x, top: pointed.y, width: pointed.width, height: pointed.height, outlineWidth: 2.5 / zoom }}
             />
           )}

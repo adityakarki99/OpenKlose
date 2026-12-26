@@ -27,6 +27,7 @@ export const SHORTCUT_GROUPS: { title: string; items: [string[], string][] }[] =
       [[MOD, '0'], 'Reset to 100%'],
       [['⇧', '1'], 'Fit all sketches'],
       [['⇧', '2'], 'Fit the selected sketch'],
+      [['Double-click'], 'Zoom to a sketch (on its name)'],
     ],
   },
   {

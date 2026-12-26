@@ -465,7 +465,7 @@ export interface SetupState {
 }
 
 export interface UserSettings {
-  themeMode: ThemeMode;
-  cssLogicalProperties: boolean;
+  /** The theme picked here; null follows the computer's. */
+  themeMode: ThemeMode | null;
   rtlDirection: boolean;
 }

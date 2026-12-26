@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Copy, Loader2, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import type { Comment, ComponentNode } from '../../types';
 import { countForAgent, countForUser, countOpen, describeElement, isAgent, openComments, resolvedComments, timeAgo, triageSummaryLine } from '../../lib/feedback.js';
+import { elementLabel } from '../../lib/elementWords.js';
 import { isFeedback } from '../../server/thread.js';
 import { variantLetter } from '../../server/variants.js';
 import { prefersReducedMotion } from '../../lib/viewport.js';
@@ -47,9 +48,9 @@ const Row: React.FC<{
       <PinMark comment={comment} number={number} active={active} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <button type="button" onClick={onSelect} className="flex min-w-0 flex-col gap-0.5 rounded text-left" aria-label={`Show comment ${number} on the canvas`}>
-          <span className={`max-w-full truncate text-xs ${comment.element ? 'font-mono font-medium' : ''} text-app-muted`}>
-            {version && <span className="font-sans">Version {version} · </span>}
-            {comment.element ? describeElement(comment.element) : 'Whole sketch'}
+          <span className="max-w-full truncate text-[13px] text-app-muted" title={comment.element && describeElement(comment.element)}>
+            {version && <span>Version {version} · </span>}
+            {comment.element ? elementLabel(comment.element) : 'Whole sketch'}
           </span>
           <span className="whitespace-pre-wrap text-[15px] leading-snug text-app-primary">
             {isAgent(comment) && <span className="font-bold">Agent: </span>}

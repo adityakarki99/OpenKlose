@@ -57,13 +57,13 @@ const StageStatus: React.FC = () => {
     <div className="flex flex-col gap-2 border-b-[1.5px] border-app-border px-4 pb-3">
       <div className="flex items-center gap-1">
         <p className="min-w-0 flex-1 text-[15px] leading-snug text-app-secondary" role="status">
-          {stage.phase === 'ready' ? 'Your app is running, with stand-ins for its data and services.'
+          {stage.phase === 'ready' ? 'Your app is running with made-up data, so nothing real is changed.'
             : stage.phase === 'starting' ? 'Starting your app…'
             : stage.phase === 'failed' ? "Your app didn't start."
-            : 'Your app is not running. Opening a page starts it, with stand-ins for its data and services.'}
+            : 'Open a page to start your app with made-up data, so nothing real is changed.'}
         </p>
         {stage.phase === 'ready' && (
-          <button type="button" className="btn-icon" disabled={busy} onClick={run(() => resetStage())} aria-label="Put the stand-in data back" title="Put the stand-in data back to how it started">
+          <button type="button" className="btn-icon" disabled={busy} onClick={run(() => resetStage())} aria-label="Reset the made-up data" title="Reset the made-up data to how it started">
             <RotateCcw size={16} />
           </button>
         )}
@@ -80,12 +80,12 @@ const StageStatus: React.FC = () => {
           <div className="flex items-center gap-1">
             <button type="button" className="btn-quiet -ml-2 min-w-0 flex-1 !justify-start px-2" aria-expanded={showMissing} onClick={() => setShowMissing((v) => !v)}>
               {showMissing ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-              {missing.length} request{missing.length === 1 ? ' has' : 's have'} no stand-in
+              {missing.length} thing{missing.length === 1 ? '' : 's'} your app asked for {missing.length === 1 ? 'has' : 'have'} no made-up data
             </button>
             <button
               type="button"
               className="btn-quiet px-2"
-              title="Copy these for the agent, to write their stand-ins"
+              title="Copy these, then paste them into the chat with your agent, which can make up the data"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(missingText(missing));

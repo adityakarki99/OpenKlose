@@ -245,12 +245,12 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
 
   // Switching the canvas between light and dark repaints the surface too. The
   // theme reaches the page in an effect of its provider, which runs after this.
-  const { themeMode } = useSettings().settings;
+  const { theme } = useSettings();
   useEffect(() => {
     if (!ready) return;
     const frame = window.requestAnimationFrame(() => postToFrame({ type: 'surface', color: resolveSurfaceColor() }));
     return () => window.cancelAnimationFrame(frame);
-  }, [ready, themeMode, postToFrame, resolveSurfaceColor]);
+  }, [ready, theme, postToFrame, resolveSurfaceColor]);
 
   // Declared before the render effect so the tokens reach the sandbox first.
   useEffect(() => {

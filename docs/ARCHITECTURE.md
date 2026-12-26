@@ -268,7 +268,9 @@ to every elevated surface on the canvas (the panels, the sketch frames, the bars
   comment by sketch, one click away in the bar. `ActionBar.tsx` is that bar: tools on the left, the
   count and "Copy for agent" on the right. Copying formats comments (with the sketch's name and the
   project/node ids) via `lib/feedback.js` as text meant to be pasted straight into the coding agent's
-  chat.
+  chat. On screen an element goes by a plain name (`lib/elementWords.js`: Button “Save”); the copied
+  text keeps its tag, path and classes. A sketch that is only described is copied with
+  `buildDrawText`, for the agent to draw it on the same card.
 - **Comments have a lifecycle**, derived from two optional timestamps (`lib/feedback.js`,
   `commentStatus`): *new* (neither set), *sent* (`sentAt`: a copy handed it to the agent) and
   *resolved* (`resolvedAt`, with an optional `resolution` note). A copy carries only new comments
@@ -302,7 +304,7 @@ to every elevated surface on the canvas (the panels, the sketch frames, the bars
   is scroll room before the canvas's top left, so a sketch at 0,0 can still clear the bars.
   `isEditableTarget` there decides when canvas shortcuts must leave a key to a text field. The selected sketch's name, status, description, notes and frame size live in a
   **toolbar above the frame** (`SketchToolbar.tsx`: screenshot, code, and a ⋯ menu with
-  details, checks, duplicate and delete). It keeps its size on screen at any zoom, and grows to the
+  name and notes, checks, copy as a picture, duplicate and delete). It keeps its size on screen at any zoom, and grows to the
   left when it would run under the comment list. Frames take focus; Enter or Space selects one.
 - **Style** (`StylePanel.tsx`, `lib/styleEdit.js`) changes one element's classes without a model.
   The preview reports the clicked element and its ancestors with their full class lists
@@ -651,7 +653,7 @@ project get` / `klose feedback`) read the same thing, and the plain path intact 
   `findLiterals` keeps the stock palette colours, arbitrary values and stock radius/shadow steps
   that the repo has a token namespace for. With a key, one request offers each finding the tokens
   of its namespace (plus `none`) and the answer becomes a replacement class with Jev's probability.
-  `klose project lint`, `GET /api/projects/:id/nodes/:nodeId/lint`, **Check tokens…** in the ⋯
+  `klose project lint`, `GET /api/projects/:id/nodes/:nodeId/lint`, **Check it uses your tokens…** in the ⋯
   menu, and `lib/lintText.js` for the copied text.
 
 ## Flows (`klose flow`, `/klose-flow`)

@@ -521,9 +521,9 @@ your tokens; Tailwind's own steps are offered for spacing, and for radius, shado
 repo defines none. Built cards and live pages can't be styled here, because they show your real
 files, which the agent edits.
 
-### Check component reuse
+### Find components to reuse
 
-On a sketch in a local canvas, open **More actions → Check component reuse**. Klose reads the sketch source and compares its direct JSX imports with the current repo's component index. It shows indexed imports with their source paths, local definitions, and possible repo equivalents for inline controls such as `<button>`.
+On a sketch in a local canvas, open **More actions → Find components to reuse**. Klose reads the sketch source and compares its direct JSX imports with the current repo's component index. It shows indexed imports with their source paths, local definitions, and possible repo equivalents for inline controls such as `<button>`.
 
 The check is read-only and does not call an AI model. Suggestions use component names, not visual similarity. An unverified import may still be valid: custom aliases, barrel re-exports, indirect runtime uses, and components missing from the index are not resolved. The check does not inspect URL-only previews or built-file cards.
 
@@ -537,12 +537,15 @@ be useful, but when it has it, you see the actual thing, interactive.
 
 Drag any frame handle to resize a sketch — edges snap to the grid, **Shift** on a corner keeps the
 ratio, **Alt** ignores the grid, and a live readout shows the exact size. A small size panel floats
-off the selected sketch's top-left corner with exact width/height fields and device presets (mobile,
-tablet, desktop, card), and the toolbar's **Fit** button snaps the frame to the size its preview
-actually wants. Name, description and notes live under **Details…** in the toolbar's ⋯ menu.
+off the selected sketch's top-left corner with exact width and height, common sizes by name (Phone, Tablet,
+Desktop, Card) and **Fit**, which snaps the frame to the size its preview actually wants. Name,
+description and notes live under **Name and notes…** in the toolbar's ⋯ menu.
 
-**Screenshot** in the toolbar saves a 2× PNG of the preview (hold **Alt** to copy it to the
-clipboard instead) — taken inside the sandbox, so nothing leaves your machine. The `</>` button flips
+A new sketch (**N**) starts as a description: say what it should be, press **Copy for agent to draw**
+and paste that into your agent.
+
+**Screenshot** in the toolbar saves a 2× PNG of the preview (**Copy as a picture** in the ⋯ menu,
+or **Alt** with the button, copies it instead) — taken inside the sandbox, so nothing leaves your machine. **Code** flips
 the frame to the preview's source: the exact code the sandbox renders, with a copy button.
 
 ### Comments & "Copy for agent"
@@ -861,7 +864,7 @@ when `TYPESAFE_API_KEY` is set in the environment Klose starts in:
   rethink), shown on each comment and summed up above the list, and handed to the agent with the
   feedback so it does the quick ones first and raises the rethinks with you. One request per sketch,
   until a comment changes.
-- **Token suggestions** — `klose project lint <id> <nodeId>`, or **Check tokens…** in a sketch's ⋯
+- **Token suggestions** — `klose project lint <id> <nodeId>`, or **Check it uses your tokens…** in a sketch's ⋯
   menu: the check itself is local (which stock palette colours, arbitrary values and stock
   radius/shadow steps a preview uses where your repo has tokens of that kind); with a key, Jev also
   says which of your tokens each should become, as a replacement class. One request per check.

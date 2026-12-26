@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, FileCode2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, Copy, FileCode2, Sparkles } from 'lucide-react';
 import { Comment, ComponentNode, ElementRef, LintResult, PinPosition, SelectedElementInfo, StyleTarget } from '../../types';
 import { RESIZE_HANDLE_HIT_SIZE, RESIZE_HANDLE_SIZE } from '../../constants';
 import { copyImageToClipboard, downloadDataUrl, screenshotFileName } from '../../services/exportService';
@@ -124,6 +124,8 @@ interface SketchNodeProps {
   /** Resize this node so the preview fits exactly, with sizes already in canvas units. */
   onFitToContent?: (id: string, width: number, height: number) => void;
   onUpdate: (id: string, updates: Partial<ComponentNode>) => void;
+  /** Copies what an empty sketch should be, for the agent to draw it. */
+  onAskToDraw: (id: string, description: string) => void;
   /** Screen pixels from the frame's left edge to what floats over the canvas on the right. */
   toolbarRoom?: number;
   /** Enter or Space on the focused frame. */
@@ -166,22 +168,27 @@ const HANDLES: { key: string; left: string; top: string; cursor: string; label: 
 type CaptureState = 'idle' | 'working' | 'done' | 'error';
 
 /** What an undrawn sketch should be, written where it will appear. The agent reads it. */
-const DescribeSketch: React.FC<{ node: ComponentNode; onUpdate: SketchNodeProps['onUpdate'] }> = ({ node, onUpdate }) => {
+const DescribeSketch: React.FC<{ node: ComponentNode; onUpdate: SketchNodeProps['onUpdate']; onCopy?: (description: string) => void }> = ({ node, onUpdate, onCopy }) => {
   const [text, setText] = useState(node.description || '');
   const save = () => {
     if (text !== (node.description || '')) onUpdate(node.id, { description: text });
   };
   return (
+    <div className="flex h-full flex-col gap-2" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
     <textarea
       aria-label="What should this sketch be?"
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={save}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      placeholder="What should this be? Describe it here, then ask your agent to draw it."
-      className="field h-full resize-none text-[15px]"
+      placeholder="What should this be? For example: a pricing card with three plans, the middle one highlighted."
+      className="field min-h-0 flex-1 resize-none text-[15px]"
     />
+    {onCopy && (
+      <button type="button" className="btn-primary flex-shrink-0" disabled={!text.trim()} onClick={() => { save(); onCopy(text); }} title="Copies your description, to paste into the chat with your agent">
+        <Copy size={15} aria-hidden="true" /> Copy for agent to draw
+      </button>
+    )}
+    </div>
   );
 };
 
@@ -197,6 +204,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   draft,
   onDraftChange,
   refs,
+  onAskToDraw,
   onRefPlaces,
   considered,
   pointing,
@@ -743,13 +751,14 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           )}
         </span>
         {harnessUrl && drawn.code && (
-          <div role="group" aria-label={isBuilt ? 'Show the real component or the sketch' : 'Draw this sketch with your bundler or in the sandbox'} className="flex flex-shrink-0 overflow-hidden rounded-md border-[1.5px] border-app-border text-xs font-semibold">
+          <div role="group" aria-label={isBuilt ? 'Show the real component or the sketch' : 'Draw this sketch with your real components or on its own'} className="flex flex-shrink-0 overflow-hidden rounded-md border-[1.5px] border-app-border text-xs font-semibold">
             {[false, true].map((sketch) => (
               <button
                 key={String(sketch)}
                 type="button"
                 aria-pressed={showSketch === sketch}
                 onClick={() => setShowSketch(sketch)}
+                title={sketch ? (isBuilt ? 'The sketch it was built from' : 'Drawn on its own, apart from your app') : isBuilt ? 'The component, running in your app' : "Drawn in your app, with this repo's components"}
                 className={`min-h-6 px-2 ${showSketch === sketch ? 'bg-app-primary text-app-surface-elevated' : 'text-app-secondary hover:bg-app-surface-soft hover:text-app-primary'}`}
               >
                 {sketch ? (isBuilt ? 'Sketch' : 'Sandbox') : 'Real'}
@@ -763,7 +772,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
             disabled={accepting}
             onClick={handleAccept}
             className="min-h-6 flex-shrink-0 rounded-md border-[1.5px] border-app-border-strong px-2 text-xs font-semibold text-app-primary hover:bg-app-surface-soft disabled:opacity-60"
-            title="This sketch's code did not come from this machine, so it is only drawn in the sandbox. Accepting writes it into your repo and runs it in your app, through your dev server: read the code first."
+            title="This sketch came from another machine, so for now it is drawn apart from your app. This writes its code into your repo and runs it there: read the code first."
           >
             Run in my app
           </button>
@@ -787,7 +796,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
         {stageUrl && !recorded && !recording && stage.states.length > 0 && (
           <select
             aria-label="State of the app"
-            title="The same app with different stand-ins (klose.stage/stage.json)"
+            title="Your app with other made-up data (klose.stage/stage.json)"
             value={stage.states.includes(node.state || '') ? node.state : ''}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
@@ -915,7 +924,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
       ) : (
         <div className="flex-1 overflow-y-auto px-4 py-3">
           {isSelected && !isBuilt ? (
-            <DescribeSketch key={node.id} node={node} onUpdate={onUpdate} />
+            <DescribeSketch key={node.id} node={node} onUpdate={onUpdate} onCopy={node.step ? undefined : (description) => onAskToDraw(node.id, description)} />
           ) : (
             <p className="whitespace-pre-wrap text-[15px] leading-snug text-app-secondary">
               {node.description || (isBuilt ? 'No description.' : 'Nothing drawn yet. Select this sketch to say what it should be.')}

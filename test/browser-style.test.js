@@ -150,7 +150,7 @@ test('an element the sketch does not write itself is not guessed at: it becomes 
   await panel.getByRole('navigation', { name: 'Element' }).getByRole('button').last().click();
   await panel.getByRole('button', { name: 'Ask the agent' }).click();
   await panel.waitFor({ state: 'detached' });
-  await page.getByRole('textbox', { name: /^Comment on .+, about <em> "Drawn by a component"/ }).waitFor();
+  await page.getByRole('textbox', { name: /^Comment on .+, about Text “Drawn by a component”/ }).waitFor();
   assert.equal(await code(), CODE);
   assert.deepEqual(errors, []);
   await page.close();

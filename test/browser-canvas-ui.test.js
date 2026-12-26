@@ -132,7 +132,7 @@ test('a wide board opens in the middle, with names that can be read and no panel
   const [left, right] = [await frame(0).boundingBox(), await frame(2).boundingBox()];
   const [before, after] = [left.x, 1440 - right.x - right.width];
   // The size controls' room on the left is all the two sides may differ by.
-  assert.ok(Math.abs(before - after) <= 74, `${before}px on the left, ${after}px on the right`);
+  assert.ok(Math.abs(before - after) <= 106, `${before}px on the left, ${after}px on the right`);
   const name = await frame(1).getByText('Middle', { exact: true }).evaluate((el) => (Number.parseFloat(getComputedStyle(el).fontSize) * el.getBoundingClientRect().width) / el.offsetWidth);
   assert.ok(name >= 12.5, `the name is ${name}px on screen`);
   await pick(1);
@@ -289,7 +289,7 @@ test('a comment names other elements, in this sketch and another, and they are r
   await point(0, page.getByRole('img', { name: '@h1 in the comment' }), heading);
   await ready();
   // The comment is still about the button, and the words go on where they were.
-  assert.match(await page.getByRole('dialog', { name: 'New comment' }).innerText(), /<button> "Go"/);
+  assert.match(await page.getByRole('dialog', { name: 'New comment' }).innerText(), /Button “Go”/);
   assert.equal(await box.inputValue(), 'Move this into @h1 ');
   // The box around the heading is what was meant: it can't be clicked itself.
   const path = page.getByRole('navigation', { name: 'What @h1 is' });
@@ -361,7 +361,7 @@ test('Escape stops pointing before it lets go of anything, and the element of a 
   assert.equal(await pointing.getAttribute('aria-pressed'), 'false');
   assert.equal(await detach.count(), 1);
   await page.keyboard.press('Backspace');
-  await page.getByRole('navigation', { name: 'Element', exact: true }).getByRole('button', { name: 'div' }).click();
+  await page.getByRole('navigation', { name: 'Element', exact: true }).getByRole('button', { name: 'Box' }).click();
   await eventually(() => box.evaluate((el) => el === document.activeElement), 'the comment box to have the keyboard');
   await page.keyboard.press('Enter');
   await eventually(async () => (await stored()).nodes[0].comments?.[0]?.element?.classes === 'p-6', 'the comment on the box around the button');
@@ -402,11 +402,11 @@ test('a sketch and its menu work from the keyboard', { skip }, async () => {
   await more.focus();
   await page.keyboard.press('Enter');
   const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
-  assert.match(await focused(), /^Details/);
+  assert.match(await focused(), /^Name and notes/);
   await page.keyboard.press('End');
   assert.match(await focused(), /^Delete/);
   await page.keyboard.press('ArrowDown');
-  assert.match(await focused(), /^Details/, 'it wraps around');
+  assert.match(await focused(), /^Name and notes/, 'it wraps around');
   await page.keyboard.press('Escape');
   assert.equal(await more.evaluate((el) => el === document.activeElement), true);
   assert.match(await frame(1).getAttribute('aria-label'), /selected/);
@@ -457,10 +457,10 @@ test('a comment on the whole sketch is joined to it, and the tools step back whi
 
 test('project context is saved as it is typed, and Escape closes it', { skip }, async () => {
   const { page, stored, done } = await open();
-  await fromMenu(page, 'Project context');
+  await fromMenu(page, 'Notes for your agent');
   await page.keyboard.type('For accountants');
   await page.keyboard.press('Escape');
-  assert.equal(await page.getByRole('dialog', { name: 'Project context' }).count(), 0);
+  assert.equal(await page.getByRole('dialog', { name: 'Notes for your agent' }).count(), 0);
   await eventually(async () => (await stored()).projectContext?.projectDescription === 'For accountants', 'the context on disk');
   await done();
 });
@@ -520,4 +520,95 @@ test('exporting to the repo is named apart from saving, and says when it is done
   const { dir } = (await stored()).savedToRepo;
   assert.ok(existsSync(path.join(cwd, dir, 'README.md')));
   await done();
+});
+
+test('the first step is said until a first comment is made, and a copy says what to do with it', { skip }, async () => {
+  const { page, pick, point, done } = await open();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  const first = page.getByText('Press Comment, then click what should change');
+  await first.waitFor();
+  await pick(0);
+  await page.keyboard.press('c');
+  await point(0, page.getByRole('button', { name: 'Detach the element' }));
+  await page.getByRole('textbox', { name: /about Button “Go”$/ }).fill('Bigger');
+  await page.keyboard.press('Enter');
+  const copy = page.getByRole('button', { name: 'Copy 1 new for agent', exact: true });
+  const fill = () => page.getByRole('button', { name: /for agent$/ }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await copy.waitFor();
+  const yellow = await fill();
+  await copy.click();
+  await page.getByText('Now paste it into the chat with your agent').waitFor();
+  // The agent still gets the element exactly as it is in the code.
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /targets element: <button>, text "Go"/);
+  // It has everything now, so this is no longer the next step.
+  await page.getByRole('button', { name: 'Copy 1 again for agent', exact: true }).waitFor();
+  await page.mouse.move(5, 400);
+  await eventually(async () => (await fill()) !== yellow, 'the copy button to calm down');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  assert.equal(await first.count(), 0);
+  await done();
+});
+
+test('a new sketch is described and handed over from its own card, even with the comment tool on', { skip }, async () => {
+  const { page, stored, done } = await open();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByRole('button', { name: 'New sketch', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'What should this sketch be?' });
+  await box.waitFor();
+  assert.equal(await page.getByRole('dialog', { name: 'New comment' }).count(), 0, 'one box to type in');
+  const hand = page.getByRole('button', { name: 'Copy for agent to draw' });
+  assert.equal(await hand.isDisabled(), true);
+  await box.fill('A pricing card');
+  await hand.click();
+  await page.getByText('Paste it into the chat with your agent').waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Draw the "New sketch" sketch[^]*A pricing card/);
+  await eventually(async () => (await stored()).nodes.some((n) => n.description === 'A pricing card'), 'the description to be saved');
+  await done();
+});
+
+test('sizes go by name, and a sketch can be copied as a picture from the menu', { skip }, async () => {
+  const { page, pick, stored, done } = await open();
+  await pick(1);
+  const sizes = page.getByRole('group', { name: 'Frame size' });
+  for (const name of ['Phone', 'Tablet', 'Desktop', 'Card', 'Fit']) await sizes.getByText(name, { exact: true }).waitFor();
+  await sizes.getByRole('button', { name: /^Card/ }).click();
+  await eventually(async () => (await stored()).nodes[1].width === 400, 'the card size');
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Copy as a picture' }).waitFor();
+  await done();
+});
+
+test('a theme can be given back to the computer, and follows it from then on', { skip }, async () => {
+  const page = await browser.newPage({ colorScheme: 'dark' });
+  await page.goto(`${origin}/settings`);
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  const pick = (name) => page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Match this computer', pressed: true }).waitFor();
+  assert.equal(await theme(), 'dark');
+  await pick('Light');
+  await page.reload();
+  assert.equal(await theme(), 'light');
+  await pick('Match this computer');
+  assert.equal(await theme(), 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await eventually(async () => (await theme()) === 'light', 'the theme to follow the computer');
+  await page.reload();
+  assert.equal(await theme(), 'light');
+  await page.close();
+});
+
+test('a file renamed to nothing keeps its name', { skip }, async () => {
+  const project = await store.createProject(cwd, 'Keep me');
+  const page = await browser.newPage();
+  await page.goto(`${origin}/projects`);
+  await page.getByRole('button', { name: 'More for Keep me' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = page.getByRole('textbox', { name: 'New name for Keep me' });
+  await field.fill('   ');
+  await field.press('Enter');
+  await page.getByRole('button', { name: 'Keep me', exact: true }).waitFor();
+  assert.equal((await store.getProject(cwd, project.id)).name, 'Keep me');
+  await page.close();
 });

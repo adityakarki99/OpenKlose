@@ -85,12 +85,12 @@ test('component reuse distinguishes an indexed import from an inline control', {
   try {
     await select(page, a.id);
     await page.getByRole('toolbar', { name: 'Card A actions' }).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Check component reuse…' }).click();
+    await page.getByRole('menuitem', { name: 'Find components to reuse…' }).click();
     const panel = page.getByRole('dialog', { name: 'Component reuse' });
-    await panel.getByRole('heading', { name: 'Reused from this repo' }).waitFor();
-    await panel.getByRole('heading', { name: 'Possible alternatives in this repo' }).waitFor();
-    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Reused from this repo' }) }).innerText(), /reuse-test\/button\.client\.tsx:1/);
-    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Not verified against the repo' }) }).innerText(), /<WrongNamed>/);
+    await panel.getByRole('heading', { name: 'Already reused from the repo' }).waitFor();
+    await panel.getByRole('heading', { name: 'The repo may already have' }).waitFor();
+    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Already reused from the repo' }) }).innerText(), /reuse-test\/button\.client\.tsx:1/);
+    assert.match(await panel.locator('section').filter({ has: page.getByRole('heading', { name: "Couldn't be checked" }) }).innerText(), /<WrongNamed>/);
     await panel.getByRole('button', { name: 'Close component reuse' }).click();
     assert.equal(await panel.count(), 0);
     assert.deepEqual(errors, []);
@@ -285,7 +285,7 @@ test('with a key: triage labels comments, classify badges the frame, and the tok
 
     // Check tokens: the stock blue gets a brand replacement.
     await page.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Check tokens…' }).click();
+    await page.getByRole('menuitem', { name: 'Check it uses your tokens…' }).click();
     await page.getByRole('dialog', { name: 'Token check' }).getByText(/bg-blue-600 → bg-brand-/).waitFor();
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: jevOrigin });
     await page.getByRole('dialog', { name: 'Token check' }).getByRole('button', { name: 'Copy for agent' }).click();

@@ -93,7 +93,7 @@ const CodeView: React.FC<CodeViewProps> = ({ code, exportName, filePath, onClose
     >
       <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-app-border bg-app-surface-soft px-3 py-1.5">
         <span className="min-w-0 truncate font-mono text-xs text-app-secondary">
-          {filePath || (exportName ? `export ${exportName}` : 'preview source')}
+          {filePath || (exportName ? `export ${exportName}` : 'the code behind this sketch')}
         </span>
         <div className="flex flex-shrink-0 items-center gap-1">
           <button

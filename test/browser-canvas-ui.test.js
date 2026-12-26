@@ -170,6 +170,20 @@ test('going to a sketch from far out brings it close: from the list of sketches,
   await done();
 });
 
+test('the minimap steps back while a comment is open, and comes back after', { skip }, async () => {
+  const { page, frame, done } = await open({ size: FAR_OUT, comments: [{ id: 'c1', text: 'Tighter', by: 'agent', createdAt: 1 }] });
+  const map = page.getByRole('img', { name: /^Map of/ });
+  await frame(0).dblclick({ position: { x: 60, y: 8 } });
+  await map.waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /^Show comments/ }).click({ timeout: 5000 });
+  await page.getByRole('button', { name: /^Show comment 1 on/ }).click({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Mark comment 1 resolved' }).first().waitFor({ timeout: 5000 });
+  await eventually(async () => (await map.count()) === 0, 'the minimap to step back');
+  await page.keyboard.press('Escape');
+  await map.waitFor({ timeout: 5000 });
+  await done();
+});
+
 test('a board can be dragged past where the canvas starts', { skip }, async () => {
   const { page, frame, stored, done } = await open();
   const box = await frame(0).boundingBox();

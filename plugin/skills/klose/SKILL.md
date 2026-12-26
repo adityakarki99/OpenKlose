@@ -480,8 +480,14 @@ the pasted block carries a `↳ targets element:` line naming the element's tag,
 path, and Tailwind classes — use it to locate exactly which part of the preview `code` the feedback
 is about, rather than guessing. On the stored node, such a comment has an `element` field with the
 same info, plus a `locator` (an nth-child path the canvas uses to place the comment's pin). Keep
-`element`, `sentAt`, `resolvedAt` and `resolution` as they are if you ever rewrite a node's comments;
+`element`, `refs`, `sentAt`, `resolvedAt` and `resolution` as they are if you ever rewrite a node's comments;
 you never need to write a `locator` yourself.
+
+A comment or a reply can also **name other elements**: "move this into @div". Each name has a
+`↳ @div is: …` line in the pasted block, and an entry in `refs` in `klose feedback` and on the stored
+comment (`name`, `element`, and `nodeId` when it is in another sketch, `variant` when it is in a version).
+"This" is the targeted element; `@div` is exactly the element described there, not any div. Read the
+other sketch when a reference points into one.
 
 ## Answer on the canvas, and show versions there
 

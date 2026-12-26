@@ -133,6 +133,24 @@ export interface Reply {
   text: string;
   by?: 'agent' | 'user';
   createdAt: number;
+  /** The elements its text names, like a comment's. */
+  refs?: ElementRef[];
+}
+
+/** An element a comment names in its text as `@name`, besides the one it is about (server/refs.js). */
+export interface ElementRef {
+  name: string;
+  element: SelectedElementInfo;
+  /** The sketch it is in, when that is another one than the comment's. */
+  nodeId?: string;
+  /** The version of the design it is in; absent for the original. */
+  variant?: string;
+}
+
+/** One still being written: the element clicked and those around it, nearest first, and which is meant. */
+export interface DraftRef extends ElementRef {
+  around: SelectedElementInfo[];
+  step: number;
 }
 
 export interface Comment {
@@ -147,6 +165,8 @@ export interface Comment {
   variant?: string;
   /** When set, this comment targets a specific element inside the sketch's live preview. */
   element?: SelectedElementInfo;
+  /** The other elements its text names: "move this into @div". */
+  refs?: ElementRef[];
   /** When the canvas last copied this comment for the agent. Unset = new. */
   sentAt?: number;
   /** When the comment was marked addressed (by the agent via `klose resolve`, or by the user). */

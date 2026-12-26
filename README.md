@@ -572,6 +572,12 @@ bigger" is unambiguous. Clicked the wrong thing? Click another element and the b
 what you wrote; ✕ on the element makes the comment about the whole sketch. **Style** in the same box
 swaps to changing that element yourself, with your tokens.
 
+A comment can name other elements too: "move this into **@div**". Type **@** and click the one you mean,
+in this sketch or any other. Each name is a real reference, outlined on the canvas and handed to the agent
+with its own tag, text, classes and path. A box is usually covered by what is in it, so click anything
+inside and pick the box from the path under the text (`div › section › h2`); hovering a step outlines it
+first. Click a name in an open comment to go to its element. Replies work the same way.
+
 ### Grounded in your design system
 
 <div align="center">

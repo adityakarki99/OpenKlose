@@ -9,6 +9,7 @@ export const SHORTCUT_GROUPS: { title: string; items: [string[], string][] }[] =
     title: 'Canvas',
     items: [
       [['C'], 'Point at something and comment'],
+      [['@'], 'Name another element in a comment'],
       [['S'], 'Style an element with your tokens'],
       [['N'], 'New sketch'],
       [['P'], 'Open a real page of your app'],

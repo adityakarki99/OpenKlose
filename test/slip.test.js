@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeSlip, slipLine, SLIP_GAP } from '../lib/slip.js';
+import { hides, placeSlip, slipLine, SLIP_GAP } from '../lib/slip.js';
 
 const size = { width: 300, height: 200 };
 const frame = { width: 400, height: 300 };
@@ -23,6 +23,19 @@ test('with no room outside, it sits by the element without covering it', () => {
   const low = placeSlip({ anchor: { ...anchor, y: 250 }, frame, free: free({ left: 0, right: -20, bottom: 0 }), size });
   assert.equal(low.side, 'above');
   assert.ok(low.y + size.height <= 250);
+});
+
+test('it keeps clear of what else the comment names, when some place does', () => {
+  const area = free({ left: 400, right: 400 });
+  const usual = placeSlip({ anchor, frame, free: area, size });
+  assert.deepEqual(placeSlip({ anchor, frame, free: area, size, avoid: [{ x: 0, y: 0, width: 100, height: 50 }] }), usual, 'nothing in the way');
+  const named = { x: 500, y: 150, width: 100, height: 40 };
+  const clear = placeSlip({ anchor, frame, free: area, size, avoid: [named] });
+  assert.equal(hides({ ...clear, ...size }, [named]), 0);
+  // One that can't be helped is hidden before the comment's own element is.
+  const tight = free({ left: 0, right: 200 });
+  const near = placeSlip({ anchor, frame, free: tight, size, avoid: [{ x: -500, y: -500, width: 2000, height: 2000 }] });
+  assert.equal(hides({ ...near, ...size }, [anchor]), 0);
 });
 
 test('it never leaves the free part of the view', () => {

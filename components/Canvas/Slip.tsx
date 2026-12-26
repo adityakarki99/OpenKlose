@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { placeSlip, slipLine } from '../../lib/slip.js';
+import { hides, placeSlip, slipLine } from '../../lib/slip.js';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -8,6 +8,8 @@ export interface SlipView {
   free: () => Rect;
   /** Changes when that part does for another reason than panning: the window or the comment list. */
   key: string;
+  /** What the box should not hide if it can help it, in canvas units from the frame's top left: the elements a comment names, in any sketch. */
+  avoid: Rect[];
 }
 
 interface SlipProps {
@@ -52,7 +54,7 @@ export const Slip: React.FC<SlipProps> = ({ label, anchor, pin, frame, zoom, vie
     const now = { width: el.offsetWidth, height: el.offsetHeight };
     setMaxHeight(Math.max(200, free.height));
     setSize(now);
-    setAt(placeSlip({ anchor: target, frame: { width: frame.width * zoom, height: frame.height * zoom }, free, size: now }));
+    setAt(placeSlip({ anchor: target, frame: { width: frame.width * zoom, height: frame.height * zoom }, free, size: now, avoid: viewRef.current.avoid.map(scaled) }));
   };
   const place = useCallback(() => placeRef.current(), []);
 
@@ -65,6 +67,15 @@ export const Slip: React.FC<SlipProps> = ({ label, anchor, pin, frame, zoom, vie
     const id = requestAnimationFrame(place);
     return () => cancelAnimationFrame(id);
   }, [place, placeKey, waiting, zoom, frame.width, frame.height, view.key]);
+
+  // Something named since then: it moves only if it is in the way.
+  const avoidKey = view.avoid.map((r) => [r.x, r.y, r.width, r.height].map(Math.round).join()).join(' ');
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !at || !hides({ x: at.x, y: at.y, width: el.offsetWidth, height: el.offsetHeight }, view.avoid.map(scaled))) return;
+    place();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [avoidKey]);
 
   // Growing (a longer comment, an opened row) only ever moves it up, back into view.
   useEffect(() => {

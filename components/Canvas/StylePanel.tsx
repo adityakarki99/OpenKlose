@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, MessageSquarePlus, X } from 'lucide-react';
 import type { SelectedElementInfo, StyleTarget } from '../../types';
 import { choicesFor, classFor, editClass, locateElement, readTheme, replaceClass, styleRows } from '../../lib/styleEdit.js';
+import { toElement } from '../../lib/targeting.js';
 import { loadThemeCss } from '../Runtime/Preview';
+import { Crumbs } from './ElementRefs';
 
 const REFUSED: Record<string, string> = {
   elsewhere: "This element isn't written in the sketch's code: a component it uses draws it.",
@@ -104,22 +106,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
       {!target && <p className="px-3 pb-3 pt-1 leading-snug text-app-muted">Click an element in the preview to change it with your design tokens.</p>}
       {target && targets && (
         <>
-          <nav aria-label="Element" className="flex flex-wrap items-center gap-0.5 px-1.5 pb-2 pt-1 font-mono text-xs">
-            {targets.map((t, i) => ({ t, i })).reverse().map(({ t, i }) => (
-              <React.Fragment key={i}>
-                {i < targets.length - 1 && <span className="text-app-muted" aria-hidden="true">›</span>}
-                <button
-                  type="button"
-                  aria-current={i === index}
-                  onClick={() => onIndexChange(i)}
-                  title={t.fullClasses || 'No classes'}
-                  className={`min-h-6 rounded px-1.5 ${i === index ? 'bg-app-point font-semibold text-white' : 'text-app-muted hover:bg-app-surface-soft hover:text-app-primary'}`}
-                >
-                  {t.tagName}
-                </button>
-              </React.Fragment>
-            ))}
-          </nav>
+          <Crumbs label="Element" around={targets} index={index} onIndexChange={onIndexChange} title={(_, i) => targets[i].fullClasses || 'No classes'} className="px-1.5 pb-2 pt-1" />
           {reason && (
             <div role="alert" className="mx-3 mb-3 flex flex-col gap-2 rounded-lg bg-app-surface-soft p-2.5 leading-snug text-app-primary">
               <p>{reason}</p>
@@ -127,8 +114,7 @@ export default function StylePanel({ name, code, targets, index, onIndexChange, 
                 type="button"
                 className="flex items-center gap-1.5 self-start rounded font-semibold text-app-primary underline underline-offset-2"
                 onClick={() => {
-                  const { fullClasses, fullText, index: _index, count: _count, ...element } = target;
-                  onComment(element);
+                  onComment(toElement(target));
                 }}
               >
                 <MessageSquarePlus size={13} /> Ask the agent in a comment

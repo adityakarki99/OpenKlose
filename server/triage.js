@@ -52,6 +52,7 @@ function commentState(comment) {
     text: (comment.text || '').slice(0, COMMENT_CHARS),
     ...(comment.replies?.length ? { replies: comment.replies.slice(-4).map((r) => `${isAgent(r) ? 'agent' : 'user'}: ${r.text.slice(0, COMMENT_CHARS)}`) } : {}),
     element: el ? { tag: el.tagName || '', text: (el.text || '').slice(0, 100), classes: (el.classes || '').slice(0, 150) } : null,
+    ...(comment.refs?.length ? { refs: comment.refs.map((r) => ({ name: `@${r.name}`, tag: r.element.tagName, text: r.element.text.slice(0, 100) })) } : {}),
   };
 }
 

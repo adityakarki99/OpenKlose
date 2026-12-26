@@ -1,7 +1,7 @@
 import OnlineStatus from '../components/Canvas/OnlineStatus';
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Comment, ComponentNode, DragState, Project, ResizeState, ProjectContext, SelectedElementInfo } from '../types';
+import { Comment, ComponentNode, DragState, ElementRef, Project, ResizeState, ProjectContext, SelectedElementInfo } from '../types';
 import { classifySketches, getProject, lintNode, triageFeedback } from '../services/projectService';
 import { getServerInfo } from '../services/hubService';
 import { useFolderSession } from '../lib/folderSession';
@@ -16,9 +16,10 @@ import {
   MIN_NODE_HEIGHT,
   DEFAULT_PROJECT_CONTEXT,
 } from '../constants';
-import SketchNode, { canStyleSketch, drawnNode, recordingWorld, versionOf } from '../components/Canvas/SketchNode';
+import SketchNode, { RefPlace, canStyleSketch, drawnNode, recordingWorld, versionOf } from '../components/Canvas/SketchNode';
 import { ActionBar, Tool } from '../components/Canvas/ActionBar';
 import type { SlipView } from '../components/Canvas/Slip';
+import { Draft, NO_DRAFT, Place } from '../components/Canvas/ElementRefs';
 import ZoomControl from '../components/Canvas/ZoomControl';
 import { Minimap } from '../components/Canvas/Minimap';
 import { Toast, ToastMessage } from '../components/Canvas/Toast';
@@ -40,6 +41,7 @@ import { changeBadge, diffSketches, summarizeChanges } from '../lib/changes.js';
 import { buildFeedbackText, commentsToSend, countForAgent, countForUser, countNew, countOpen, markSent, triageSummaryLine } from '../lib/feedback.js';
 import { mergeSketches, same } from '../lib/merge.js';
 import { withReply } from '../server/thread.js';
+import { insertRef, savedRefs, threadRefs, usedRefs } from '../server/refs.js';
 import { isReal, keepVariant, unkeepVariant, variantLetter } from '../server/variants.js';
 import { MAX_SNAPSHOT_CHARS, placeNode, settleApproval } from '../server/storeCore.js';
 import { STATIC } from '../lib/mode';
@@ -159,9 +161,18 @@ const CanvasPage: React.FC = () => {
   const [composingId, setComposingId] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ nodeId: string; element: SelectedElementInfo } | null>(null);
   // One draft per sketch, so looking at another one doesn't cost what was typed.
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // The comment being read, opened from its pin or from the list.
   const [activeComment, setActiveComment] = useState<{ nodeId: string; commentId: string } | null>(null);
+  // Naming another element in a comment or a reply: where in it the next click goes.
+  const [pointing, setPointing] = useState<{ at: number; typed: boolean } | null>(null);
+  // An element of a path under the pointer, and where the elements the open comment names are.
+  const [considered, setConsidered] = useState<Place | null>(null);
+  const [refPlaces, setRefPlaces] = useState<Record<string, RefPlace[]>>({});
+  const handleRefPlaces = useCallback((nodeId: string, places: RefPlace[]) => {
+    setRefPlaces((prev) => (places.length || prev[nodeId]?.length ? { ...prev, [nodeId]: places } : prev));
+  }, []);
+  const [caret, setCaret] = useState<{ at: number } | null>(null);
   // Which version of its design each card shows. Only looking: nothing is saved until one is kept.
   const [views, setViews] = useState<Record<string, string | null>>({});
   const drawn = (node: ComponentNode) => drawnNode(node, views[node.id] ?? null);
@@ -512,6 +523,51 @@ const CanvasPage: React.FC = () => {
     setComposingId(nodeId);
   };
 
+  /** The slip that is open, as the key of its draft and the sketch it is on. */
+  const writing = activeComment ? { draft: activeComment.commentId, nodeId: activeComment.nodeId } : composingId ? { draft: composingId, nodeId: composingId } : null;
+  const readComment = activeComment && nodes.find((n) => n.id === activeComment.nodeId)?.comments?.find((c) => c.id === activeComment.commentId);
+  const knownRefs = readComment ? threadRefs(readComment) : [];
+  const setDraft = (key: string, draft: Draft) => setDrafts((prev) => ({ ...prev, [key]: draft }));
+  // It is over once anything else is: another tool, another comment, another sketch.
+  useEffect(() => {
+    setPointing(null);
+    setCaret(null);
+  }, [tool, composingId, activeComment, picked, selectedNodeId]);
+
+  /** An element was clicked to be named in what is being written, in this sketch or any other. */
+  const handlePointAt = (nodeId: string, around: SelectedElementInfo[], variantId: string | null) => {
+    if (!pointing || !writing) return;
+    const { caret: at, ...draft } = insertRef(
+      { ...(drafts[writing.draft] || NO_DRAFT), known: knownRefs, at: pointing.at, typed: pointing.typed },
+      { around, nodeId: nodeId === writing.nodeId ? undefined : nodeId, variant: variantId ?? undefined }
+    );
+    setDraft(writing.draft, draft);
+    setPointing(null);
+    setCaret({ at });
+  };
+
+  /** What the open comment names, by the sketch it is in. */
+  const openDraft = writing && drafts[writing.draft];
+  const refsByNode = useMemo(() => {
+    const byNode: Record<string, ElementRef[]> = {};
+    if (!writing) return byNode;
+    const refs = [...knownRefs, ...(openDraft ? usedRefs(openDraft.text, openDraft.refs) : [])];
+    for (const ref of refs.filter((r, i) => refs.findIndex((other) => other.name === r.name) === i)) (byNode[ref.nodeId ?? writing.nodeId] ??= []).push(ref);
+    return byNode;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writing?.draft, writing?.nodeId, readComment, openDraft]);
+
+  /** Brings an element the open comment names into view, in the version it is in. */
+  const handleShowRef = (ref: ElementRef) => {
+    const node = nodes.find((n) => n.id === (ref.nodeId ?? writing?.nodeId));
+    if (!node) return showToast({ message: 'The sketch it was in is gone.' });
+    const variant = versionOf(node, ref);
+    const there = (views[node.id] ?? null) === variant && refPlaces[node.id]?.find((p) => p.name === ref.name);
+    setViews((prev) => ({ ...prev, [node.id]: variant }));
+    const rect = there ? { ...there, x: node.x + there.x, y: node.y + there.y } : node;
+    applyView(fitView(rect, viewportSize(), { padding: 24, maxZoom: zoomRef.current, insets, margin: CANVAS_MARGIN }), true);
+  };
+
   const handleTool = (next: Tool) => {
     setTool(next);
     setPicked(null);
@@ -529,27 +585,34 @@ const CanvasPage: React.FC = () => {
     setPicked(null);
   };
 
+  /** A draft's references as they are saved, if it makes any. */
+  const refsIn = (key: string, text: string) => {
+    const refs = savedRefs(text, drafts[key]?.refs);
+    return refs.length ? { refs } : {};
+  };
+
   const handleAddComment = (nodeId: string, text: string, element: SelectedElementInfo | null, variantId: string | null) => {
     const comment: Comment = {
       id: Math.random().toString(36).substring(7),
       text,
       createdAt: Date.now(),
       ...(element ? { element } : {}),
+      ...refsIn(nodeId, text),
       ...(variantId ? { variant: variantId } : {}),
     };
     setNodes((prev) =>
       prev.map((n) => (n.id === nodeId ? { ...n, comments: [...(n.comments || []), comment], updatedAt: Date.now() } : n))
     );
-    setDrafts((prev) => ({ ...prev, [nodeId]: '' }));
+    setDraft(nodeId, NO_DRAFT);
     setPicked(null);
     setComposingId(null);
   };
 
   const handleReply = (nodeId: string, commentId: string, text: string) => {
     const now = Date.now();
-    const reply = { id: Math.random().toString(36).substring(7), text, by: 'user' as const, createdAt: now };
+    const reply = { id: Math.random().toString(36).substring(7), text, by: 'user' as const, createdAt: now, ...refsIn(commentId, text) };
     setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, comments: n.comments?.map((c) => (c.id === commentId ? withReply(c, reply) : c)), updatedAt: now } : n)));
-    setDrafts((prev) => ({ ...prev, [commentId]: '' }));
+    setDraft(commentId, NO_DRAFT);
   };
 
   /** Another version of a card's design comes up; what was pointed at was in the last one. */
@@ -722,7 +785,7 @@ const CanvasPage: React.FC = () => {
   /** Puts comments on the clipboard as text for the agent, and marks them sent. */
   const copyComments = async (from: ComponentNode[], ids: Set<string>): Promise<boolean> => {
     try {
-      await navigator.clipboard.writeText(buildFeedbackText({ projectId: projectId!, projectName, nodes: from, only: ids }));
+      await navigator.clipboard.writeText(buildFeedbackText({ projectId: projectId!, projectName, nodes: from, only: ids, sketches: nodesRef.current }));
     } catch {
       showToast({ message: "Couldn't copy: the browser blocked the clipboard.", tone: 'error' });
       return false;
@@ -851,6 +914,7 @@ const CanvasPage: React.FC = () => {
   const resetZoom = () => applyView(zoomAround(currentView(), 1, viewCenter(), CANVAS_MARGIN));
   const slipViewFor = (node: ComponentNode): SlipView => ({
     key: `${listOpen} ${viewRect.width * zoom} ${viewRect.height * zoom} ${settled}`,
+    avoid: writing?.nodeId !== node.id ? [] : nodes.flatMap((n) => (refPlaces[n.id] || []).map((p) => ({ ...p, x: n.x - node.x + p.x, y: n.y - node.y + p.y }))),
     free: () => {
       const view = currentView();
       const free = freeArea(viewportSize(), { left: 12, top: 12, right: listClearance + 12, bottom: BAR_CLEARANCE });
@@ -1139,6 +1203,7 @@ const CanvasPage: React.FC = () => {
       // Escape closes the innermost thing first: a panel or popup, then a mode, then the selection.
       if (isContextPopUpOpen) setIsContextPopUpOpen(false);
       else if (pagesOpen) setPagesOpen(false);
+      else if (pointing) setPointing(null);
       else if (activeComment) setActiveComment(null);
       else if (picked) setPicked(null);
       else if (composingId) setComposingId(null);
@@ -1403,11 +1468,25 @@ const CanvasPage: React.FC = () => {
                   tool={tool}
                   composing={composingId === node.id}
                   draftElement={picked?.nodeId === node.id ? picked.element : null}
-                  draft={drafts[node.id] || ''}
-                  onDraftChange={(id, text) => setDrafts((prev) => ({ ...prev, [id]: text }))}
+                  draft={drafts[node.id] || NO_DRAFT}
+                  onDraftChange={setDraft}
+                  refs={refsByNode[node.id] || NO_DRAFT.refs}
+                  pointing={{
+                    on: !!pointing,
+                    onStart: (at, typed) => setPointing({ at, typed }),
+                    onStop: () => setPointing(null),
+                    possible: nodes.some((n) => n.code || n.url),
+                    caret,
+                    onPreview: setConsidered,
+                    onShow: handleShowRef,
+                  }}
+                  onPointAt={handlePointAt}
+                  onRefPlaces={handleRefPlaces}
+                  considered={considered && (considered.nodeId ?? writing?.nodeId) === node.id ? considered : null}
+                  nameOf={(id) => nodes.find((n) => n.id === id)?.name || 'a sketch that is gone'}
                   activeComment={(activeComment?.nodeId === node.id && node.comments?.find((c) => c.id === activeComment.commentId && !c.resolvedAt)) || null}
-                  replyDraft={(activeComment && drafts[activeComment.commentId]) || ''}
-                  onReplyDraftChange={(commentId, text) => setDrafts((prev) => ({ ...prev, [commentId]: text }))}
+                  replyDraft={(activeComment && drafts[activeComment.commentId]) || NO_DRAFT}
+                  onReplyDraftChange={setDraft}
                   onReply={handleReply}
                   viewing={views[node.id] ?? null}
                   onView={handleView}

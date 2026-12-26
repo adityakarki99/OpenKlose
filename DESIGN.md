@@ -275,7 +275,7 @@ There are no shadows. A box above the page is a solid fill with an edge, and tha
 
 ## Shapes
 
-Corners grow with the thing: 4px for an element tag, 6px for small controls inside a box, 8px for buttons and fields, 10px for a sketch and 12px for a box. Only dots, colour swatches and the switch are fully round.
+Corners grow with the thing: 4px for an element tag, 6px for small controls inside a box, 8px for buttons and fields, 10px for a sketch and 12px for a box. Only dots, colour swatches, slider handles and the switch are fully round.
 
 Edges and rules are 1.5px. The short dividers in small toolbars and the choices in the style box are 1px. A selected sketch has a 3px ink outline. The red outline and line are 2.5px, and the line turns only at right angles. A sketch's outline lies outside its frame and keeps its width at every zoom, so the preview gets the whole frame.
 
@@ -334,6 +334,15 @@ The signature component (`components/Canvas/Slip.tsx`). A box 288px wide, 320px 
 One line under the field is about one thing at a time: the path of the name the caret is on, else the path of the comment's own element, or what to click while pointing. A path is outermost first; hovering or focusing a step outlines that element on the canvas before it is chosen. The "@" at the end of the line starts pointing, as typing one does.
 
 Solid red belongs to the element the comment is about: its tag, its outline and the line. What the comment names has a dashed red outline, on the canvas (2px, with its name), in the field and in the text (1px). In the list names are bold mono only. A name in an open comment moves the canvas to its element. The box keeps clear of named elements where it can.
+
+### Style box
+For people who don't read class names. From the top: the element in plain words on red, its path in the same words, the controls, then "Put it back" and "Ask the agent".
+- **One step each.** Every control is in view and changes the element directly. Nothing has to be opened to see what is possible.
+- **Shown before chosen.** Pointing at a colour or a button, or dragging a slider, shows it on the element. The code changes on the click or when the handle is let go.
+- **Colours** are 28px dots, six at most, with "All" for the rest by name. The current one has an ink ring. Its name stands at the right.
+- **Sizes** are sliders from less to more with the size in px, or the token's name when it has one of its own. A small dot under the line marks where it was.
+- **Plain words.** "Space inside", not padding. "Under the pointer", not hover. The class is in the tooltip.
+- **Less first.** What people change on that kind of element, and what it already has, comes first. The rest is under "More options".
 
 ### Pins
 Numbers match the comment list and the text copied for the agent.

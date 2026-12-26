@@ -173,14 +173,15 @@ test('restyling an element of a sketch the dev server draws rewrites its file, a
   await frame.locator('html[style*="crosshair"]').waitFor();
   await frame.getByRole('heading', { name: 'Plans' }).click();
   const panel = page.getByRole('dialog', { name: 'Style' });
-  await panel.getByRole('button', { name: /^Margin, top/ }).click();
-  await panel.getByRole('button', { name: '8', exact: true }).click();
+  const above = panel.getByRole('slider', { name: 'Space above' });
+  await above.fill('7');
+  assert.equal(await above.getAttribute('aria-valuetext'), '32 px');
   await frame.locator('h1.mt-8').waitFor();
 
   // The repo's own component is its file's business, not the sketch's.
   await frame.locator('[data-real-card] h2').click();
-  await panel.getByRole('button', { name: 'Ask the agent in a comment' }).waitFor();
-  assert.equal(await panel.getByRole('listitem').count(), 0);
+  await panel.getByRole('alert').waitFor();
+  assert.equal(await panel.getByRole('slider').count(), 0);
   await page.close();
 });
 

@@ -247,7 +247,7 @@ test('a sketch can be styled with the comment list open', { skip }, async () => 
   await page.getByRole('button', { name: /^Show comments/ }).click();
   await pick(1);
   await page.getByRole('button', { name: 'Style', exact: true }).click();
-  const row = page.getByRole('dialog', { name: 'Style' }).getByRole('button', { name: /^Background/ });
+  const row = page.getByRole('dialog', { name: 'Style' }).getByRole('group', { name: 'Background', exact: true }).getByRole('button', { name: 'None', exact: true });
   await point(1, row);
   await row.click({ timeout: 2000 });
   await done();

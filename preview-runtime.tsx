@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Babel from '@babel/standalone';
 import { capture } from './preview/screenshot';
-import { elementInfo as describeElement, labelElement, measurePins, styleTargets } from './lib/elementInfo.js';
+import { elementInfo as describeElement, findElement, labelElement, measurePins, styleTargets } from './lib/elementInfo.js';
 import '@tailwindcss/browser';
 
 const rootElement = document.getElementById('root');
@@ -72,6 +72,23 @@ function isComponent(value: unknown): boolean {
 function renderError(message: string) {
   root.render(<div className="sb-error"><p style={{ fontWeight: 600 }}>Render Error</p><p style={{ opacity: 0.75, marginTop: 4 }}>{message}</p></div>);
   post({ type: 'error', message });
+}
+
+// A style being considered in the style panel: put on the element itself, so the
+// sketch isn't drawn anew (and set back to its first state) for each one.
+let tried: { element: Element; was: string } | null = null;
+
+function tryClasses(info: unknown, classes: unknown) {
+  tried?.element.setAttribute('class', tried.was);
+  tried = null;
+  if (info && typeof info === 'object' && typeof classes === 'string') {
+    const element = findElement(rootElement, info as Parameters<typeof findElement>[1]);
+    if (element) {
+      tried = { element, was: element.getAttribute('class') || '' };
+      element.setAttribute('class', classes);
+    }
+  }
+  reportPins();
 }
 
 async function renderCode(code: string, exportName?: string) {
@@ -245,6 +262,9 @@ window.addEventListener('message', (event) => {
   if (data.type === 'theme' && themeStyle && typeof data.css === 'string') {
     themeStyle.textContent = `/* Compiled locally by @tailwindcss/browser, with the repo's tokens. */\n${data.css}`;
   }
+  if (data.type === 'try') tryClasses(data.element, data.classes);
+  // What was tried stays on until the new code is drawn over it.
+  if (data.type === 'render') tried = null;
   if (data.type === 'render') void renderCode(data.code || '', data.name);
   if (data.type === 'surface' && data.color) {
     surfaceColor = String(data.color);

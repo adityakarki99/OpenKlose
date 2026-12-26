@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choicesFor, classFor, editClass, locateElement, readTheme, replaceClass, styleRows } from '../lib/styleEdit.js';
+import { choicesFor, classFor, editClass, editsFor, locateElement, readTheme, replaceClass, styleRows } from '../lib/styleEdit.js';
 import { readStyleTargets } from '../lib/targeting.js';
 
 // What shadcn/ui's globals.css comes to, plus a few tokens of the repo's own.
@@ -22,16 +22,18 @@ const at = (code, t) => {
 };
 
 test('classes read as decisions, variants kept apart, and other classes left alone', () => {
-  const rows = styleRows('flex items-center text-center border bg-cover bg-indigo-600 hover:bg-primary/90 text-sm text-title font-bold rounded-t-card px-4 -mt-2 shadow-primary', theme);
+  const rows = styleRows('flex items-center text-center border bg-cover bg-indigo-600 hover:bg-primary/90 text-sm text-title font-bold uppercase rounded-t-card px-4 -mt-2 shadow-primary', theme);
   assert.deepEqual(rows.filter((r) => r.class).map((r) => [r.label, r.class, r.isToken]), [
     ['Background', 'bg-indigo-600', false],
-    ['Background, hover', 'hover:bg-primary/90', true],
-    ['Corner radius (t)', 'rounded-t-card', true],
+    ['Background', 'hover:bg-primary/90', true],
     ['Text size', 'text-sm', false],
     ['Text size', 'text-title', true],
-    ['Padding, left and right', 'px-4', false],
+    ['Weight', 'font-bold', false],
+    ['Align', 'text-center', false],
+    ['Corners, top', 'rounded-t-card', true],
+    ['Inside, sides', 'px-4', false],
   ]);
-  assert.deepEqual(rows.filter((r) => !r.class).map((r) => r.label), ['Text colour', 'Border colour', 'Shadow', 'Gap']);
+  assert.deepEqual(rows.filter((r) => !r.class).map((r) => r.label), ['Text colour', 'Outline', 'Shadow', 'Space between']);
 });
 
 test("choices are the repo's tokens; Tailwind's steps stand in only where it has none", () => {
@@ -66,6 +68,19 @@ test('a choice keeps the variant, the ! and the opacity it replaces', () => {
   assert.equal(replaceClass('p-4 bg-a', 'bg-a', 'bg-b'), 'p-4 bg-b');
   assert.equal(replaceClass('p-4 bg-a', 'bg-a', null), 'p-4');
   assert.equal(replaceClass('p-4', null, 'bg-a'), 'p-4 bg-a');
+});
+
+test('what goes with a colour changes with it', () => {
+  const pair = readTheme('@theme { --color-primary: #00f; --color-primary-foreground: #fff; --color-accent: #afa; --color-accent-foreground: #020; --color-line: #ccc; }');
+  const edits = (classes, to) => {
+    const rows = styleRows(classes, pair);
+    return editsFor(rows, rows.find((r) => r.property === 'bg' && !r.when), to, pair);
+  };
+  const button = 'bg-primary hover:bg-primary/90 md:bg-primary text-primary-foreground';
+  assert.deepEqual(edits(button, 'bg-accent'), [['bg-primary', 'bg-accent'], ['hover:bg-primary/90', 'hover:bg-accent/90'], ['text-primary-foreground', 'text-accent-foreground']]);
+  assert.deepEqual(edits(button, 'bg-line'), [['bg-primary', 'bg-line'], ['hover:bg-primary/90', 'hover:bg-line/90']], 'the repo has no text for it');
+  assert.deepEqual(edits('bg-primary hover:bg-line text-line', 'bg-accent'), [['bg-primary', 'bg-accent']], 'chosen on their own');
+  assert.deepEqual(edits(button, null), [['bg-primary', null]]);
 });
 
 const CARD = `export default function Card({ on }) {

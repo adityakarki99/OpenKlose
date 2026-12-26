@@ -378,6 +378,8 @@ const SketchNode: React.FC<SketchNodeProps> = ({
   const styling = tool === 'style' && canStyleSketch(drawn);
   const [stylePick, setStylePick] = useState<{ targets: StyleTarget[]; index: number } | null>(null);
   const styledElement = styling && isSelected && stylePick ? stylePick.targets[stylePick.index] : null;
+  // A style shown on it but not chosen.
+  const [trial, setTrial] = useState<{ element: SelectedElementInfo; classes: string } | null>(null);
   const dropStylePick = useCallback(() => setStylePick(null), []);
   useEffect(() => {
     if (tool) setShowCode(false);
@@ -604,12 +606,13 @@ const SketchNode: React.FC<SketchNodeProps> = ({
           {slip === 'style' && (
             <Suspense fallback={null}>
               <StylePanel
-                name={node.name || 'Untitled sketch'}
                 code={drawn.code!}
                 targets={stylePick?.targets ?? null}
                 index={stylePick?.index ?? 0}
                 onIndexChange={(index) => setStylePick((pick) => pick && { ...pick, index })}
                 onChange={(code) => onStyleCode(node.id, code, variantId)}
+                onTry={(classes) => setTrial(classes !== null && styledElement ? { element: styledElement, classes } : null)}
+                onConsider={(element) => pointing.onPreview(element && { element, variant: variantId ?? undefined, nodeId: node.id })}
                 onComment={(element) => {
                   onTool('comment');
                   onPick(node.id, element);
@@ -824,6 +827,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
                   interactive={interactive}
                   isInspecting={isPicking}
                   onElementSelect={handleElementSelect}
+                  trial={trial}
                   onContentSize={handleContentSize}
                   pinTargets={pinTargets}
                   onPins={setPinPositions}
@@ -888,6 +892,7 @@ const SketchNode: React.FC<SketchNodeProps> = ({
               interactive={interactive}
               isInspecting={isPicking}
               onElementSelect={handleElementSelect}
+              trial={trial}
               onContentSize={handleContentSize}
               pinTargets={pinTargets}
               onPins={setPinPositions}
